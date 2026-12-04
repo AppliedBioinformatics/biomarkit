@@ -197,17 +197,26 @@ class Cleaner:
             labels.update(self._classifier.classify(blocks, unplaced))
         return labels
 
+    @staticmethod
+    def _leading_cut_headings(labels) -> list[int]:
+        """The run of cut headings (title, abstract, keywords...) before the first heading that is not cut."""
+        lead = []
+        for i in sorted(labels):
+            if labels[i] != "cut":
+                break
+            lead.append(i)
+        return lead
+
     def _find_introduction_start(self, blocks, labels) -> Optional[int]:
-        """Where to insert an Introduction heading when no heading starts it: the first paragraph after the front
-        matter (one paragraph later if the front matter ends with an Abstract heading, whose text runs straight
-        into the introduction)."""
-        first_start = min((i for i, label in labels.items() if label in _SECTION_NAMES), default=None)
-        if first_start is None:
+        """Where to insert an Introduction heading when no heading starts it: the second paragraph after an Abstract
+        heading that ends the front matter (its text runs straight into the introduction), or None when there is no
+        such Abstract heading to anchor on."""
+        lead = self._leading_cut_headings(labels)
+        if not lead or not _ABSTRACT_RE.match(self._normalise_heading(blocks[lead[-1]])):
             return None
-        front = max((i for i, label in labels.items() if label == "cut" and i < first_start), default=-1)
-        paragraphs = [i for i in range(front + 1, first_start) if isinstance(blocks[i], ParagraphBlock)]
-        skip = 1 if front >= 0 and _ABSTRACT_RE.match(self._normalise_heading(blocks[front])) else 0
-        return paragraphs[skip] if len(paragraphs) > skip else None
+        stop = next((i for i in sorted(labels) if i > lead[-1]), len(blocks))
+        paragraphs = [i for i in range(lead[-1] + 1, stop) if isinstance(blocks[i], ParagraphBlock)]
+        return paragraphs[1] if len(paragraphs) > 1 else None
 
     def _build_imrad_structure(self, blocks) -> list:
         """Rename the first heading of each section to Introduction / Methods / Results / Discussion, flatten other
@@ -223,7 +232,11 @@ class Cleaner:
         if "introduction" not in seen:
             index = self._find_introduction_start(blocks, labels)
             if index is None:
-                logging.warning("[Cleaner] build_imrad_structure: could not find the Introduction")
+                # Without an anchor, cutting the front matter would also cut the unheaded introduction (e.g. Nature
+                # papers: title, then text). Drop those headings but keep their text.
+                logging.warning("[Cleaner] build_imrad_structure: could not find the Introduction; front matter kept")
+                for i in self._leading_cut_headings(labels):
+                    labels[i] = "drop"
             else:
                 blocks = self._insert_intro_heading(blocks, index)
                 labels = {(i + 1 if i >= index else i): label for i, label in labels.items()}
@@ -241,6 +254,8 @@ class Cleaner:
                     self._rename_heading(block, _SECTION_NAMES[label])
                 elif label == "flatten":
                     block = self._flatten_heading(block)
+                elif label == "drop":
+                    continue
             if not cutting:
                 out.append(block)
         return self._trim_to_core_text(out)
