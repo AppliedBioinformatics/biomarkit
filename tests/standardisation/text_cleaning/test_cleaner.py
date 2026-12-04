@@ -252,6 +252,15 @@ def test_build_imrad_structure_inserts_introduction_after_abstract():
                       ("paragraph", "r")]
 
 
+def test_build_imrad_structure_keeps_unheaded_introduction():
+    # Nature-style: title, then the introduction with no heading. Cutting the title must not cut the text under it.
+    blocks = [make_title("Paper title"), make_paragraph("intro text"), make_title("Main finding"),
+              make_paragraph("r"), make_title("Methods"), make_paragraph("m")]
+    result, _ = _structure(blocks, {"Paper title": "cut", "Main finding": "flatten"})
+    assert result == [("paragraph", "intro text"), ("paragraph", "Main finding"), ("paragraph", "r"),
+                      ("title", "Methods"), ("paragraph", "m")]
+
+
 def test_build_imrad_structure_without_model_keeps_unplaced_headings(caplog):
     blocks = [make_title("Introduction"), make_paragraph("i"), make_title("Study area and data"),
               make_paragraph("m"), make_title("Results"), make_paragraph("r")]
