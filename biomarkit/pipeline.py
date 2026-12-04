@@ -369,11 +369,12 @@ def standardise_text(
 
     Reads each publication's content_json_filepath, applies content filters
     (figures, tables, LaTeX, references), optionally enforces IMRAD section
-    structure via an Ollama LLM, and writes the result to the corpus results
-    folder. Publications without a content_json_filepath are skipped.
+    structure, and writes the result to the corpus results folder.
+    Publications without a content_json_filepath are skipped.
 
-    Requires a running Ollama instance when normalise_imrad=True. The
-    function raises at the start if the endpoint is unreachable.
+    IMRAD normalisation uses a fine-tuned heading classifier from the
+    biomarkit[imrad] extra, downloaded from the Hugging Face Hub on first use
+    (~0.8 GB). Without it, only the section regexes are used.
 
     Parameters
     ----------
@@ -396,13 +397,13 @@ def standardise_text(
         removed. For PMC BioC XML, footnotes and published peer-review history are removed; Elsevier XML contains
         none of these.
     normalise_imrad : bool, default True
-        When True, attempt to trim each paper to its core text (Introduction to the end of the Discussion) and
-        rename its section headings to Introduction / Methods / Results / Discussion, using regex matching with an
-        LLM fallback. Best effort: a section neither can find is logged and left as-is. When False, headings are
-        kept as extracted.
+        When True, trim each paper to its core text and rename the heading that starts each section to
+        Introduction / Methods / Results / Discussion. Each heading is labelled by the section regexes, or else by
+        the heading classifier: a section start, a heading to flatten into body text (subsections, Conclusions,
+        stray titles) or front/back matter to cut with its content. Best effort: a section that cannot be found is
+        logged and left as-is. When False, headings are kept as extracted.
     max_workers : int, default 4
-        Number of publications standardised concurrently. Mostly useful when the LLM fallback is in use, since
-        Ollama can serve several requests at once. Set to 1 for strictly sequential processing.
+        Number of publications standardised concurrently. Set to 1 for strictly sequential processing.
 
     Returns
     -------
@@ -412,19 +413,7 @@ def standardise_text(
     """
 
     from biomarkit.config import get_corpus
-    from biomarkit.standardisation.generics import prepare_standardisation
     from biomarkit.standardisation.text_cleaning.cleaner import Cleaner
-
-    # The LLM is only used for IMRAD restructuring, so only check the endpoint when that is on.
-    if normalise_imrad and not prepare_standardisation():
-        raise RuntimeError(
-            "Ollama endpoint is not reachable or the configured model is not installed. "
-            "The LLM is required for normalise_imrad=True to classify headings that "
-            "regex cannot match. Start Ollama and ensure the model is pulled, or set "
-            "normalise_imrad=False to skip IMRAD normalisation."
-        )
-
-    logging.debug("Preflight checks passed. Proceeding with standardisation.")
 
     # Get only publications that have not already been standardised (final_md_filepath is not set in the cache).
     publications = [p for p in publications if p.content_json_filepath is not None and p.final_md_filepath is None]

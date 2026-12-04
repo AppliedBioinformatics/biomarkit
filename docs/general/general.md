@@ -239,16 +239,13 @@ are rendered as plain text (for PMC BioC XML: footnotes and published peer-revie
 are removed.
 
 ### Removing paper boilerplate with `normalise_imrad` flag.
-`normalise_imrad` - If set to True, the software will attempt to classify paper headings as "core" to the 
-manuscript or "boilerplate" text that will be cut from the final version. This is done by passing manuscript text block 
-headers to a classifier model hosted locally by [Ollama](). Setting this flag attempts to remove all paper boilerplate,
-whilst retaining all core scientific text. It will also attempt to rename section headings to `# Introduction`,
-`# Methods`, `# Results` and `# Discussion`. This is best effort: a section that neither regex nor the classifier can
-identify is logged and left with its original heading.
-
-If [Ollama](https://ollama.com/) is not installed locally, but this parameter is set to True,
-the software will raise a runtime error. See [here](general.md#instructions-for-ollama-integration) for more information
-on running the software with Ollama integration.
+`normalise_imrad` - If set to True (default), every heading is labelled as the start of the Introduction, Methods,
+Results or Discussion, as a heading to flatten into body text (subsections, Conclusions, figure titles, run-in
+headings), or as front/back matter to cut together with its content (title, abstract, acknowledgements, funding,
+declarations, references). Section-start headings are renamed to `# Introduction`, `# Methods`, `# Results` and
+`# Discussion`, and everything before the Introduction is removed. Headings are labelled by regex first and by the
+heading classifier otherwise (see [here](general.md#imrad-heading-classifier)). This is best effort: a section that
+cannot be found is logged and left with its original heading.
 
 ## GPU integration.
 We strongly recommend running biomarkit on a computer with access to a GPU. GPU integration allows the MinerU OCR tool 
@@ -283,20 +280,18 @@ To offload the VLM to another machine, run an OpenAI-compatible server (e.g. vLL
 one) in `secrets.env`. The `"standard"` and `"advanced"` tiers then send VLM requests to that server; the small models
 still run locally.
 
-## Instructions for Ollama integration.
-Access to a GPU enables `biomarkit` to utilise local classifier LLM that can massivley increase the accuracy of 
-Markdown text converison. The classifier LLM provides a more accurate classification of paper headings, allowing for 
-more accurate removal of boilerplate text and classification of major manuscript sections. 
+## IMRaD heading classifier.
+Headings the regexes cannot place are labelled by a fine-tuned [Laya](https://huggingface.co/convaiinnovations/laya)
+classifier, [jackomak/biomarkit-imrad-laya](https://huggingface.co/jackomak/biomarkit-imrad-laya). Install it with
+the `imrad` extra (`pip install "biomarkit[imrad]"`). The weights (~0.8 GB) are downloaded from the Hugging Face Hub
+the first time `standardise_text()` runs and are then read from the Hugging Face cache, so later runs work offline.
+It runs on a GPU when one is available and otherwise on CPU (about 0.5 s per heading).
 
-The biomarkit package uses [Ollama](https://ollama.com/) for interacting with a local LLM as the classifier.
-For installation instructions for Ollama please follow the documentation available [here](https://ollama.com/download). 
+Without the extra, or if the model cannot be downloaded, `normalise_imrad` falls back to the regexes and logs a
+warning. To use another checkpoint, set `IMRAD_MODEL` (Hugging Face repo or local folder) and `IMRAD_MODEL_REVISION`
+in `secrets.env`.
 
-We recommend pre-downloading the gemma3:12b model using the command: `ollama pull gemma3:12b` once Ollama is installed on 
-your system. This will pre-download the model weights (~8GB) ready for use on your first run. Alternatively, Biomarkit
-will attempt to download the model automatically the first time the `standardise_text()` function is called if it 
-detects ollama is installed on the system.
-
-**Note**: `download_corpus()` and `transform_text()` do not require gemma3:12b for full functionality.
+**Note**: `download_corpus()` and `transform_text()` do not use the classifier.
 
 
 

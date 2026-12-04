@@ -113,8 +113,7 @@ All user-facing settings live in `secrets.env` (copy from [`secrets.env.example`
 | `USER_EMAIL` | Your email address (required by some publisher APIs) |
 | `WILEY_TDM_TOKEN` | Wiley TDM API token (optional) |
 | `ELSEVIER_API_KEY` | Elsevier API key (optional) |
-| `LLM_BASE_URL` | OpenAI-compatible endpoint for the fallback section classifier (defaults to local [Ollama](https://ollama.com)) |
-| `LLM_MODEL_NAME` | Model used by the fallback classifier (default `gemma3:12b`) |
+| `IMRAD_MODEL`, `IMRAD_MODEL_REVISION` | Hugging Face repo and commit of the IMRaD heading classifier (defaults to the published biomarkit model) |
 | `MINERU_VLM_SERVER_URL` | Optional remote server for MinerU's VLM (e.g. vLLM serving `opendatalab/MinerU2.5-Pro-2605-1.2B`); leave blank to run the VLM locally |
 | `MINERU_VLM_API_KEY` | API key for that server, if it requires one |
 
@@ -140,13 +139,17 @@ Everything is created automatically. Create a new corpus with `load_corpus("my_c
 ## Dependencies
 - Python 3.12–3.13:
 - Optional: A CUDA-capable GPU (big speedup for PDF conversion via MinerU) + `torch` (CUDA 12.8)
-- Optional: [Ollama](https://ollama.com/download) running `gemma3:12b` (~8 GB), used as an LLM fallback to classify 
-ambiguous section headings. Without it, the pipeline runs, but accuracy in removing paper boilerplate is decreased.
+- Optional: the `imrad` extra, a fine-tuned heading classifier ([jackomak/biomarkit-imrad-laya](https://huggingface.co/jackomak/biomarkit-imrad-laya),
+~0.8 GB, downloaded from the Hugging Face Hub on first use) for headings the section regexes cannot place. Without
+it, `normalise_imrad` uses the regexes only and leaves other headings as they are.
 
-Core dependencies: `pandas`, `pydantic`, `requests`, `playwright`, `plotly`, `openai`, `wiley-tdm`
+Core dependencies: `pandas`, `pydantic`, `requests`, `playwright`, `plotly`, `wiley-tdm`
 
 Optional `mineru` extra (needed to convert PDFs in `transform_text()`): `mineru[torch]` (4.x), `torch`, `torchvision`.
 Downloading, Elsevier XML conversion and standardisation work without it.
+
+Optional `imrad` extra (heading classifier for `standardise_text(normalise_imrad=True)`): `laya`, `torch`. Runs on
+CPU (about 0.5 s per heading) or GPU.
 
 MinerU downloads its models (~2–3 GB, into `~/.mineru/models`) automatically the first time `transform_text()` runs.
 To download them ahead of time, run `mineru-kit models download --tier standard`.
@@ -155,16 +158,17 @@ To download them ahead of time, run `mineru-kit models download --tier standard`
 Install with [uv](https://github.com/astral-sh/uv), including PDF conversion:
 
 ```bash
-uv pip install "biomarkit[mineru]"
+uv pip install "biomarkit[mineru,imrad]"
 ```
 
 Or with pip:
 ```bash
-pip install "biomarkit[mineru]"
+pip install "biomarkit[mineru,imrad]"
 ```
 
-Leave off `[mineru]` for a lighter install without PyTorch if you only download papers, convert Elsevier XML or
-standardise existing content lists. From a source checkout, use `uv sync --extra mineru --extra dev`.
+Leave off both extras for a lighter install without PyTorch if you only download papers, convert Elsevier XML or
+standardise without the heading classifier. From a source checkout, use
+`uv sync --extra mineru --extra imrad --extra dev`.
 
 ### Command line
 The whole pipeline can also be run from a terminal:

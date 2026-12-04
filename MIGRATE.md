@@ -297,6 +297,10 @@ Other changes in this release need no code change:
   `1` for the old sequential behaviour. On Windows and macOS, call `transform_text()` under
   `if __name__ == "__main__":` because the XML workers are separate processes.
 - `standardise_text(normalise_imrad=False)` no longer requires a reachable Ollama endpoint.
+- IMRaD normalisation no longer uses Ollama: install the `imrad` extra (`pip install "biomarkit[imrad]"`) for the
+  fine-tuned heading classifier, downloaded from the Hugging Face Hub on first use. `LLM_BASE_URL` and
+  `LLM_MODEL_NAME` in `secrets.env` are no longer read and can be deleted. Without the extra, `standardise_text()`
+  runs with the regexes only instead of raising a `RuntimeError`.
 - **Code change:** `standardise_text(force_imrad_structure=...)` is renamed to `normalise_imrad=...`, since IMRAD
   headings are not guaranteed. The old keyword raises a `TypeError`.
 - Download clients pause `rate_limit_delay` seconds between papers instead of using their HTTP timeout as the

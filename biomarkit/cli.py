@@ -23,7 +23,7 @@ def main(argv=None):
         p.add_argument(f"--keep-{kind}", action="store_true",
                        help=f"Keep {kind.replace('-', ' ')} in the final Markdown.")
     p.add_argument("--no-inline-latex", action="store_true", help="Replace inline LaTeX with a placeholder.")
-    p.add_argument("--no-imrad", action="store_true", help="Don't normalise headings to IMRAD (no LLM needed).")
+    p.add_argument("--no-imrad", action="store_true", help="Don't normalise headings to IMRAD.")
     p.add_argument("--max-workers", type=int, default=4, help="Publications standardised concurrently.")
     p.add_argument("--report", action="store_true", help="Write HTML reports for the download and transform stages.")
     p.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])

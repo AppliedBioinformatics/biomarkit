@@ -10,7 +10,7 @@ from tqdm import tqdm
 from biomarkit.text_download.basemodels.publication import Publication
 from biomarkit.text_download.utils.generics import progress_split_bar
 from biomarkit.standardisation.content_list.schema import (
-    Document, TitleBlock, TitleContent, TextSpan, ParagraphBlock,
+    Document, TitleBlock, TitleContent, TextSpan, ParagraphBlock, ParagraphContent,
 )
 from biomarkit.standardisation.content_list.filters import (
     remove_boilerplate,
@@ -21,7 +21,7 @@ from biomarkit.standardisation.content_list.filters import (
     remove_tables,
 )
 from biomarkit.standardisation.content_list.renderer import render
-from biomarkit.standardisation.llms.llm_classifier import LlamaClassifier
+from biomarkit.standardisation.imrad.heading_classifier import HeadingClassifier, load_heading_classifier
 from biomarkit.config import get_corpus
 from biomarkit.text_download.database.database import update_final_md_filepath, _to_relative
 
@@ -40,8 +40,10 @@ _DISCUSSION_RE = re.compile(
     r'^(discussion|conclusions?\s+and\s+discussion|discussion\s+and\s+conclusions?)\b'
 )
 _CONCLUSION_RE = re.compile(r'^(conclusions?|concluding\s+remarks)\b')
-# Sentinel shown to the LLM so it can signal "no back-matter" without picking a real heading.
-_NO_END_DESCRIPTOR = "[end of document]"
+_ABSTRACT_RE = re.compile(r'^(abstract|summary)\b')
+# Output names of the four section starts.
+_SECTION_NAMES = {"introduction": "Introduction", "methods": "Methods", "results": "Results",
+                  "discussion": "Discussion"}
 # Back-matter headings that mark the end of the core text. Ethics statements are deliberately excluded because
 # they are often a Methods subsection.
 _END_RE = re.compile(
@@ -63,7 +65,8 @@ class Cleaner:
         self.publications = publications
         self.cache = cache
         self.max_workers = max_workers
-        self._llm: Optional[LlamaClassifier] = None
+        self._heading_model: Optional[HeadingClassifier] = None
+        self._heading_model_loaded = False
         self.keep_figures = context["keep_figures"]
         self.keep_tables = context["keep_tables"]
         self.keep_inline_latex = context["keep_inline_latex"]
@@ -76,11 +79,12 @@ class Cleaner:
         pass
 
     @property
-    def _classifier(self) -> LlamaClassifier:
-        """One LLM client per Cleaner, created on first use."""
-        if self._llm is None:
-            self._llm = LlamaClassifier()
-        return self._llm
+    def _classifier(self) -> Optional[HeadingClassifier]:
+        """One heading model per Cleaner, loaded on first use; None means regex only."""
+        if not self._heading_model_loaded:
+            self._heading_model = load_heading_classifier()
+            self._heading_model_loaded = True
+        return self._heading_model
 
     # --- Shared heading helpers ---
 
@@ -119,12 +123,31 @@ class Cleaner:
         return bool(_END_RE.match(Cleaner._normalise_heading(block)))
 
     @staticmethod
-    def _is_core_section_heading(block: TitleBlock) -> bool:
-        heading = Cleaner._normalise_heading(block)
-        return any(
-            regex.match(heading)
-            for regex in (_INTRO_RE, _METHODS_RE, _RESULTS_RE, _DISCUSSION_RE, _CONCLUSION_RE)
-        )
+    def _structured_abstract_end(blocks) -> int:
+        """Index of the Conclusions heading that closes a structured abstract, or -1 if there is none.
+
+        Structured-abstract subheadings (Background, Methods, Results, Conclusions) match the section regexes, so
+        headings up to the first Conclusions heading are skipped when an Introduction heading follows it.
+        """
+        headings = [(i, b) for i, b in enumerate(blocks) if isinstance(b, TitleBlock)]
+        end = next((i for i, b in headings if _CONCLUSION_RE.match(Cleaner._normalise_heading(b))), None)
+        if end is not None and any(i > end and Cleaner._is_intro_heading(b) for i, b in headings):
+            return end
+        return -1
+
+    @staticmethod
+    def _regex_label(block: TitleBlock) -> Optional[str]:
+        """Label from the section regexes, or None if none match. A merged Results and Discussion heading is a
+        results start; a Conclusions heading is flattened into the Discussion."""
+        if Cleaner._is_end_heading(block):
+            return "cut"
+        for test, label in ((Cleaner._is_intro_heading, "introduction"), (Cleaner._is_methods_heading, "methods"),
+                            (Cleaner._is_results_heading, "results"), (Cleaner._is_discussion_heading, "discussion")):
+            if test(block):
+                return label
+        if _CONCLUSION_RE.match(Cleaner._normalise_heading(block)):
+            return "flatten"
+        return None
 
     # --- Block insertion helpers (introduction only — other sections never insert) ---
 
@@ -140,17 +163,6 @@ class Cleaner:
         )
 
     @staticmethod
-    def _make_end_marker(bbox) -> TitleBlock:
-        return TitleBlock(
-            type="title",
-            content=TitleContent(
-                title_content=[TextSpan(type="text", content="end")],
-                level=1,
-            ),
-            bbox=bbox,
-        )
-
-    @staticmethod
     def _insert_intro_heading(blocks, index: int) -> list:
         intro_block = blocks[index]
         if isinstance(intro_block, TitleBlock):
@@ -160,37 +172,9 @@ class Cleaner:
         return blocks[:index] + [new_heading] + blocks[index:]
 
     @staticmethod
-    def _insert_end_marker(blocks, index: int) -> list:
-        end_block = blocks[index]
-        if isinstance(end_block, TitleBlock):
-            Cleaner._rename_heading(end_block, "end")
-            return blocks
-        marker = Cleaner._make_end_marker(end_block.bbox)
-        return blocks[:index] + [marker] + blocks[index:]
-
-    # --- LLM context builders ---
-
-    @staticmethod
-    def _build_llm_context(blocks) -> dict[int, str]:
-        context: dict[int, str] = {}
-        for i, block in enumerate(blocks):
-            if isinstance(block, TitleBlock):
-                context[i] = "[heading] " + block.content.text
-            elif isinstance(block, ParagraphBlock):
-                text = "".join(
-                    span.content for span in block.content.paragraph_content
-                    if isinstance(span.content, str)
-                )
-                context[i] = "[paragraph] " + text[:50]
-        return context
-
-    @staticmethod
-    def _build_headings_context(blocks) -> dict[int, str]:
-        return {
-            i: "[heading] " + block.content.text
-            for i, block in enumerate(blocks)
-            if isinstance(block, TitleBlock)
-        }
+    def _flatten_heading(block: TitleBlock) -> ParagraphBlock:
+        return ParagraphBlock(type="paragraph", content=ParagraphContent(paragraph_content=block.content.title_content),
+                              bbox=block.bbox)
 
     @staticmethod
     def _trim_to_core_text(blocks) -> list:
@@ -199,163 +183,67 @@ class Cleaner:
              if isinstance(b, TitleBlock) and b.content.text == "Introduction"),
             None,
         )
-        end_idx = next(
-            (i for i, b in enumerate(blocks)
-             if isinstance(b, TitleBlock) and b.content.text == "end"),
-            None,
-        )
-        start = intro_idx if intro_idx is not None else 0
-        stop = end_idx if end_idx is not None else len(blocks)
-        return blocks[start:stop]
+        return blocks[intro_idx:] if intro_idx is not None else blocks
 
     # --- IMRAD structure methods ---
-    def _find_introduction_start(self, blocks) -> list:
-        matches = [
-            (i, b) for i, b in enumerate(blocks)
-            if isinstance(b, TitleBlock) and self._is_intro_heading(b)
-        ]
-        if matches:
-            # Keep the highest-level heading (lowest level number = fewest #'s).
-            best_i, best_block = min(matches, key=lambda x: x[1].content.level)
-            logging.debug("[Cleaner] Introduction found via regex")
-            self._rename_heading(best_block, "Introduction")
-            drop = {i for i, _ in matches if i != best_i}
-            if drop:
-                blocks = [b for i, b in enumerate(blocks) if i not in drop]
-            return blocks
+    def _label_headings(self, blocks) -> dict[int, Optional[str]]:
+        """Label every heading: the regexes first (skipping a structured abstract's subheadings), the heading model
+        for the rest. None means unplaced (no model, or the model could not be loaded); the heading is kept."""
+        abstract_end = self._structured_abstract_end(blocks)
+        labels = {i: self._regex_label(b) if i > abstract_end else None
+                  for i, b in enumerate(blocks) if isinstance(b, TitleBlock)}
+        unplaced = [i for i, label in labels.items() if label is None]
+        if unplaced and self._classifier is not None:
+            labels.update(self._classifier.classify(blocks, unplaced))
+        return labels
 
-        blocks_context = self._build_llm_context(blocks[:100])
-        if not blocks_context:
-            logging.warning("[Cleaner] find_introduction_start: no headings or paragraphs found")
-            return blocks
-
-        intro_index = self._classifier.classify_intro(blocks_context)
-        if intro_index is not None:
-            logging.debug("[Cleaner] Introduction found via LLM at block index %d", intro_index)
-            return self._insert_intro_heading(blocks, intro_index)
-
-        logging.warning("[Cleaner] find_introduction_start: LLM could not identify introduction")
-        return blocks
-
-    def _find_core_text_end(self, blocks) -> list:
-        blocks_context = self._build_headings_context(blocks)
-        if not blocks_context:
-            logging.warning("[Cleaner] find_core_text_end: no headings found")
-            return blocks
-
-        # The end must come after the Introduction, to guard against picking front-matter. Methods does not raise
-        # the floor because some journals place it after the Discussion.
-        intro_position = next(
-            (i for i, b in enumerate(blocks)
-             if isinstance(b, TitleBlock) and b.content.text == "Introduction"),
-            None,
-        )
-        min_end = intro_position if intro_position is not None else 0
-
-        end_regex_index = next(
-            (i for i, b in enumerate(blocks)
-             if i > min_end and isinstance(b, TitleBlock) and self._is_end_heading(b)),
-            None,
-        )
-        if end_regex_index is not None:
-            logging.debug("[Cleaner] Core text end found via regex at block index %d", end_regex_index)
-            return self._insert_end_marker(blocks, end_regex_index)
-
-        blocks_context[len(blocks)] = _NO_END_DESCRIPTOR
-        end_index = self._classifier.classify_end(blocks_context)
-        if end_index is not None:
-            if end_index == len(blocks):
-                logging.debug("[Cleaner] find_core_text_end: LLM found no back-matter — keeping full block list")
-                return blocks
-            if end_index <= min_end:
-                logging.warning(
-                    "[Cleaner] find_core_text_end: LLM returned index %d which is before or at "
-                    "Introduction (position %d) — ignoring and keeping full block list",
-                    end_index, min_end,
-                )
-                return blocks
-            if self._is_core_section_heading(blocks[end_index]):
-                logging.warning(
-                    "[Cleaner] find_core_text_end: LLM returned core section heading %r at index %d "
-                    "— ignoring and keeping full block list",
-                    blocks[end_index].content.text, end_index,
-                )
-                return blocks
-            logging.debug("[Cleaner] Core text end found via LLM at block index %d", end_index)
-            return self._insert_end_marker(blocks, end_index)
-
-        logging.warning("[Cleaner] find_core_text_end: LLM could not identify end of core text")
-        return blocks
-
-    def _enforce_imrad_headings(self, blocks) -> list:
-        headings_context = self._build_headings_context(blocks)
-
-        # Methods (required)
-        methods_found = False
-        for block in blocks:
-            if isinstance(block, TitleBlock) and self._is_methods_heading(block):
-                logging.debug("[Cleaner] Methods heading found via regex")
-                self._rename_heading(block, "Methods")
-                methods_found = True
-                break
-        if not methods_found and headings_context:
-            idx = self._classifier.classify_methods(headings_context)
-            if idx is not None and isinstance(blocks[idx], TitleBlock):
-                logging.debug("[Cleaner] Methods heading found via LLM at block index %d", idx)
-                self._rename_heading(blocks[idx], "Methods")
-                methods_found = True
-        if not methods_found:
-            logging.warning("[Cleaner] enforce_imrad_headings: could not find Methods heading")
-
-        # Results (required) — combined "Results and Discussion" also satisfies Discussion
-        results_found = False
-        discussion_found = False
-        for block in blocks:
-            if not isinstance(block, TitleBlock):
-                continue
-            if self._is_results_and_discussion_heading(block):
-                logging.debug("[Cleaner] Combined Results and Discussion heading found via regex")
-                results_found = True
-                discussion_found = True
-                break
-            if self._is_results_heading(block):
-                logging.debug("[Cleaner] Results heading found via regex")
-                self._rename_heading(block, "Results")
-                results_found = True
-                break
-        if not results_found and headings_context:
-            idx = self._classifier.classify_results(headings_context)
-            if idx is not None and isinstance(blocks[idx], TitleBlock):
-                logging.debug("[Cleaner] Results heading found via LLM at block index %d", idx)
-                self._rename_heading(blocks[idx], "Results")
-                results_found = True
-        if not results_found:
-            logging.warning("[Cleaner] enforce_imrad_headings: could not find Results heading")
-
-        # Discussion (optional — absence is not a warning)
-        if not discussion_found:
-            for block in blocks:
-                if isinstance(block, TitleBlock) and self._is_discussion_heading(block):
-                    logging.debug("[Cleaner] Discussion heading found via regex")
-                    self._rename_heading(block, "Discussion")
-                    discussion_found = True
-                    break
-            if not discussion_found and headings_context:
-                idx = self._classifier.classify_discussion(headings_context)
-                if idx is not None and isinstance(blocks[idx], TitleBlock):
-                    logging.debug("[Cleaner] Discussion heading found via LLM at block index %d", idx)
-                    self._rename_heading(blocks[idx], "Discussion")
-                else:
-                    logging.debug("[Cleaner] enforce_imrad_headings: no Discussion heading found (optional)")
-
-        return blocks
+    def _find_introduction_start(self, blocks, labels) -> Optional[int]:
+        """Where to insert an Introduction heading when no heading starts it: the first paragraph after the front
+        matter (one paragraph later if the front matter ends with an Abstract heading, whose text runs straight
+        into the introduction)."""
+        first_start = min((i for i, label in labels.items() if label in _SECTION_NAMES), default=None)
+        if first_start is None:
+            return None
+        front = max((i for i, label in labels.items() if label == "cut" and i < first_start), default=-1)
+        paragraphs = [i for i in range(front + 1, first_start) if isinstance(blocks[i], ParagraphBlock)]
+        skip = 1 if front >= 0 and _ABSTRACT_RE.match(self._normalise_heading(blocks[front])) else 0
+        return paragraphs[skip] if len(paragraphs) > skip else None
 
     def _build_imrad_structure(self, blocks) -> list:
-        blocks = self._find_introduction_start(blocks)
-        blocks = self._find_core_text_end(blocks)
-        blocks = self._trim_to_core_text(blocks)
-        blocks = self._enforce_imrad_headings(blocks)
-        return blocks
+        """Rename the first heading of each section to Introduction / Methods / Results / Discussion, flatten other
+        headings into paragraphs, remove cut headings with their content (up to the next heading that is not cut),
+        and trim everything before the Introduction."""
+        labels = self._label_headings(blocks)
+        seen = set()
+        for i in sorted(labels):
+            if labels[i] in _SECTION_NAMES:
+                if labels[i] in seen:
+                    labels[i] = "flatten"  # only the first heading starts a section
+                seen.add(labels[i])
+        if "introduction" not in seen:
+            index = self._find_introduction_start(blocks, labels)
+            if index is None:
+                logging.warning("[Cleaner] build_imrad_structure: could not find the Introduction")
+            else:
+                blocks = self._insert_intro_heading(blocks, index)
+                labels = {(i + 1 if i >= index else i): label for i, label in labels.items()}
+                labels[index] = "introduction"
+        for section in ("methods", "results"):
+            if section not in seen:
+                logging.warning("[Cleaner] build_imrad_structure: could not find the %s heading", section)
+
+        out, cutting = [], False
+        for i, block in enumerate(blocks):
+            if isinstance(block, TitleBlock):
+                label = labels.get(i)
+                cutting = label == "cut"
+                if label in _SECTION_NAMES:
+                    self._rename_heading(block, _SECTION_NAMES[label])
+                elif label == "flatten":
+                    block = self._flatten_heading(block)
+            if not cutting:
+                out.append(block)
+        return self._trim_to_core_text(out)
 
     def clean_from_json(self, pub: Publication):
         """
@@ -435,7 +323,7 @@ class Cleaner:
         total = len(self.publications)
         success, failed = 0, 0
 
-        # Build the shared LLM client before the workers start so they don't race to create it.
+        # Load the shared heading model before the workers start so they don't race to create it.
         if self.normalise_imrad:
             _ = self._classifier
 

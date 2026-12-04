@@ -142,198 +142,136 @@ def test_insert_intro_heading_inserts_before_non_title_block():
 
 
 # ---------------------------------------------------------------------------
-# _insert_end_marker
-# ---------------------------------------------------------------------------
-
-def test_insert_end_marker_renames_existing_title_block():
-    blocks = [make_title("References")]
-    result = Cleaner._insert_end_marker(blocks, 0)
-    assert result[0].content.title_content[0].content == "end"
-    assert len(result) == 1
-
-
-def test_insert_end_marker_inserts_before_non_title():
-    para = make_paragraph("ref text")
-    blocks = [para]
-    result = Cleaner._insert_end_marker(blocks, 0)
-    assert len(result) == 2
-    assert result[0].content.title_content[0].content == "end"
-
-
-# ---------------------------------------------------------------------------
 # _trim_to_core_text
 # ---------------------------------------------------------------------------
 
-def test_trim_to_core_text_slices_between_markers():
-    blocks = [
-        make_paragraph("before intro"),
-        make_title("Introduction"),
-        make_paragraph("body"),
-        make_title("end"),
-        make_paragraph("after"),
-    ]
+def test_trim_to_core_text_drops_blocks_before_introduction():
+    blocks = [make_paragraph("before intro"), make_title("Introduction"), make_paragraph("body")]
     result = Cleaner._trim_to_core_text(blocks)
-    texts = [b.content.paragraph_content[0].content if b.type == "paragraph"
-             else b.content.title_content[0].content for b in result]
-    assert "before intro" not in texts
-    assert "after" not in texts
-    assert "Introduction" in texts
-    assert "body" in texts
+    assert [_text(b) for b in result] == ["Introduction", "body"]
 
 
-def test_trim_to_core_text_no_intro_starts_from_zero():
-    blocks = [make_paragraph("body"), make_title("end"), make_paragraph("after")]
-    result = Cleaner._trim_to_core_text(blocks)
-    assert result[0].content.paragraph_content[0].content == "body"
-    assert len(result) == 1  # up to (not including) "end"
-
-
-def test_trim_to_core_text_no_end_goes_to_finish():
-    blocks = [make_title("Introduction"), make_paragraph("body")]
-    result = Cleaner._trim_to_core_text(blocks)
-    assert len(result) == 2
+def test_trim_to_core_text_no_intro_keeps_everything():
+    blocks = [make_paragraph("body"), make_title("Methods")]
+    assert Cleaner._trim_to_core_text(blocks) == blocks
 
 
 # ---------------------------------------------------------------------------
-# _build_llm_context
+# _regex_label / _structured_abstract_end
 # ---------------------------------------------------------------------------
 
-def test_build_llm_context_headings_and_paragraphs():
-    blocks = [make_title("Introduction"), make_paragraph("A" * 60)]
-    ctx = Cleaner._build_llm_context(blocks)
-    assert ctx[0] == "[heading] Introduction"
-    assert ctx[1].startswith("[paragraph] ")
-    assert len(ctx[1]) <= len("[paragraph] ") + 50
+@pytest.mark.parametrize("text, label", [
+    ("1. Introduction", "introduction"), ("Background", "introduction"), ("Materials and Methods", "methods"),
+    ("Results", "results"), ("Results and Discussion", "results"), ("4 Discussion", "discussion"),
+    ("Conclusions", "flatten"), ("References", "cut"), ("Acknowledgements", "cut"), ("Cell culture", None),
+])
+def test_regex_label(text, label):
+    assert Cleaner._regex_label(make_title(text)) == label
 
 
-def test_build_llm_context_indexes_match_position():
-    blocks = [make_paragraph(f"p{i}") for i in range(5)]
-    ctx = Cleaner._build_llm_context(blocks)
-    assert list(ctx.keys()) == list(range(5))
-
-
-# ---------------------------------------------------------------------------
-# _build_headings_context
-# ---------------------------------------------------------------------------
-
-def test_build_headings_context_only_includes_titles():
-    blocks = [make_title("Methods"), make_paragraph("body"), make_title("Results")]
-    ctx = Cleaner._build_headings_context(blocks)
-    assert len(ctx) == 2
-    assert all(v.startswith("[heading]") for v in ctx.values())
+def test_structured_abstract_end_needs_a_later_introduction():
+    # A Conclusions heading with no Introduction after it is the paper's own, not a structured abstract.
+    assert Cleaner._structured_abstract_end([make_title("Introduction"), make_title("Conclusions")]) == -1
 
 
 # ---------------------------------------------------------------------------
-# _find_introduction_start — regex path (no LLM call)
+# _build_imrad_structure (heading model stubbed: no download)
 # ---------------------------------------------------------------------------
 
-def test_find_introduction_start_regex_path():
+def _text(block) -> str:
+    content = block.content.title_content if block.type == "title" else block.content.paragraph_content
+    return "".join(span.content for span in content)
+
+
+def _structure(blocks, model_labels=None):
+    """Run _build_imrad_structure with a stub heading model that returns model_labels by heading text (None means
+    the model is unavailable); returns [(type, text)] of the output and the stub."""
+    cleaner = make_cleaner(normalise_imrad=True)
+    stub = None
+    if model_labels is not None:
+        stub = MagicMock()
+        stub.classify.side_effect = lambda bl, idx: {i: model_labels[_text(bl[i])] for i in idx}
+    with patch("biomarkit.standardisation.text_cleaning.cleaner.load_heading_classifier", return_value=stub):
+        result = cleaner._build_imrad_structure(blocks)
+    return [(b.type, _text(b)) for b in result], stub
+
+
+def test_build_imrad_structure_regex_headings_need_no_model():
+    blocks = [make_title("1. Introduction"), make_paragraph("i"), make_title("2. Methods"), make_paragraph("m"),
+              make_title("3. Results"), make_paragraph("r"), make_title("4. Discussion"), make_paragraph("d")]
+    result, stub = _structure(blocks, model_labels={})
+    assert [t for kind, t in result if kind == "title"] == ["Introduction", "Methods", "Results", "Discussion"]
+    stub.classify.assert_not_called()
+
+
+def test_build_imrad_structure_model_labels_unplaced_headings():
+    blocks = [make_title("Paper title"), make_paragraph("authors"), make_title("Introduction"), make_paragraph("i"),
+              make_title("Study area and data"), make_paragraph("m"), make_title("Cell culture"),
+              make_paragraph("c"), make_title("Results"), make_paragraph("r"), make_title("Discussion"),
+              make_paragraph("d"), make_title("Publisher's note"), make_paragraph("note")]
+    labels = {"Paper title": "cut", "Study area and data": "methods", "Cell culture": "flatten",
+              "Publisher's note": "cut"}
+    result, stub = _structure(blocks, labels)
+    assert result == [("title", "Introduction"), ("paragraph", "i"), ("title", "Methods"), ("paragraph", "m"),
+                      ("paragraph", "Cell culture"), ("paragraph", "c"), ("title", "Results"), ("paragraph", "r"),
+                      ("title", "Discussion"), ("paragraph", "d")]
+    assert sorted(stub.classify.call_args.args[1]) == [0, 4, 6, 12]  # only the headings the regexes cannot place
+
+
+def test_build_imrad_structure_cut_stops_at_next_heading_that_is_not_cut():
+    # STAR Methods after the back matter survive: cutting ends at the next kept heading.
+    blocks = [make_title("Introduction"), make_paragraph("i"), make_title("Results"), make_paragraph("r"),
+              make_title("Acknowledgments"), make_paragraph("thanks"), make_title("Declaration of interests"),
+              make_paragraph("none"), make_title("STAR Methods"), make_paragraph("m")]
+    result, _ = _structure(blocks, {"Declaration of interests": "cut", "STAR Methods": "methods"})
+    assert ("paragraph", "thanks") not in result and ("paragraph", "none") not in result
+    assert result[-2:] == [("title", "Methods"), ("paragraph", "m")]
+
+
+def test_build_imrad_structure_flattens_later_duplicate_section_starts():
+    blocks = [make_title("Introduction"), make_paragraph("i"), make_title("Results"), make_paragraph("r"),
+              make_title("Results of the field trial"), make_paragraph("f")]
+    result, _ = _structure(blocks, {})
+    assert ("paragraph", "Results of the field trial") in result
+
+
+def test_build_imrad_structure_skips_structured_abstract():
+    blocks = [make_title("Background"), make_paragraph("a"), make_title("Results"), make_paragraph("b"),
+              make_title("Conclusions"), make_paragraph("c"), make_title("Background"), make_paragraph("body")]
+    labels = {"Background": "cut", "Results": "cut", "Conclusions": "cut"}  # the model sees the abstract headings
+    result, _ = _structure(blocks, labels)
+    assert result == [("title", "Introduction"), ("paragraph", "body")]
+
+
+def test_build_imrad_structure_inserts_introduction_after_abstract():
+    # No Introduction heading: the abstract heading is cut with its paragraph, the introduction starts after it.
+    blocks = [make_title("Abstract"), make_paragraph("abstract text"), make_paragraph("intro text"),
+              make_title("Results"), make_paragraph("r")]
+    result, _ = _structure(blocks, {"Abstract": "cut"})
+    assert result == [("title", "Introduction"), ("paragraph", "intro text"), ("title", "Results"),
+                      ("paragraph", "r")]
+
+
+def test_build_imrad_structure_without_model_keeps_unplaced_headings(caplog):
+    blocks = [make_title("Introduction"), make_paragraph("i"), make_title("Study area and data"),
+              make_paragraph("m"), make_title("Results"), make_paragraph("r")]
+    with caplog.at_level("WARNING"):
+        result, _ = _structure(blocks, model_labels=None)
+    assert ("title", "Study area and data") in result
+    assert "could not find the methods heading" in caplog.text
+
+
+def test_classifier_is_loaded_once():
     cleaner = make_cleaner()
-    # "Background" starts with B — not affected by the Roman numeral prefix strip.
-    blocks = [make_paragraph("abstract"), make_title("Background")]
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier") as mock_llm:
-        result = cleaner._find_introduction_start(blocks)
-    mock_llm.assert_not_called()
-    intro = next(b for b in result if b.type == "title")
-    assert intro.content.title_content[0].content == "Introduction"
-
-
-def test_find_introduction_start_picks_highest_level_heading():
-    cleaner = make_cleaner()
-    # Level 1 "Introduction" and level 2 "Introduction" both match — level 1 wins, level 2 is dropped.
-    blocks = [make_title("Introduction", level=1), make_title("Introduction", level=2)]
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier"):
-        result = cleaner._find_introduction_start(blocks)
-    title_blocks = [b for b in result if b.type == "title"]
-    assert len(title_blocks) == 1
-    assert title_blocks[0].content.level == 1
-
-
-def test_find_introduction_start_drops_lower_level_duplicate():
-    cleaner = make_cleaner()
-    # Simulates "# Introduction" inserted by cleaner + "## 1 Introduction" from the article.
-    para = make_paragraph("body text")
-    blocks = [make_title("Introduction", level=1), make_title("1 Introduction", level=2), para]
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier"):
-        result = cleaner._find_introduction_start(blocks)
-    title_blocks = [b for b in result if b.type == "title"]
-    assert len(title_blocks) == 1
-    assert title_blocks[0].content.title_content[0].content == "Introduction"
+    with patch("biomarkit.standardisation.text_cleaning.cleaner.load_heading_classifier",
+               return_value=None) as mock_load:
+        assert cleaner._classifier is None
+        assert cleaner._classifier is None
+    mock_load.assert_called_once()
 
 
 # ---------------------------------------------------------------------------
-# _find_introduction_start — LLM fallback path
-# ---------------------------------------------------------------------------
-
-def test_find_introduction_start_llm_fallback():
-    cleaner = make_cleaner()
-    blocks = [make_paragraph("abstract text"), make_paragraph("more text")]
-    mock_instance = MagicMock()
-    mock_instance.classify_intro.return_value = 0
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier", return_value=mock_instance):
-        result = cleaner._find_introduction_start(blocks)
-    mock_instance.classify_intro.assert_called_once()
-    assert result[0].type == "title"
-    assert result[0].content.title_content[0].content == "Introduction"
-
-
-def test_find_introduction_start_llm_returns_none(caplog):
-    cleaner = make_cleaner()
-    blocks = [make_paragraph("text")]
-    mock_instance = MagicMock()
-    mock_instance.classify_intro.return_value = None
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier", return_value=mock_instance):
-        with caplog.at_level("WARNING"):
-            result = cleaner._find_introduction_start(blocks)
-    assert result == blocks
-    assert "LLM could not identify introduction" in caplog.text
-
-
-# ---------------------------------------------------------------------------
-# _enforce_imrad_headings — regex finds all sections, no LLM
-# ---------------------------------------------------------------------------
-
-def test_enforce_imrad_headings_regex_path_no_llm():
-    cleaner = make_cleaner()
-    blocks = [
-        make_title("Introduction"),
-        make_title("Methods"),
-        make_title("Results"),
-        make_title("Discussion"),
-    ]
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier") as mock_llm:
-        cleaner._enforce_imrad_headings(blocks)
-    mock_llm.assert_not_called()
-
-
-def test_enforce_imrad_headings_renames_methods_via_llm():
-    cleaner = make_cleaner()
-    methods_block = make_title("Experimental")
-    blocks = [make_title("Introduction"), methods_block, make_title("Results")]
-    mock_instance = MagicMock()
-    mock_instance.classify_methods.return_value = 1
-    mock_instance.classify_results.return_value = None
-    mock_instance.classify_discussion.return_value = None
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier", return_value=mock_instance):
-        cleaner._enforce_imrad_headings(blocks)
-    assert blocks[1].content.title_content[0].content == "Methods"
-
-
-def test_enforce_imrad_headings_discussion_optional_no_warning(caplog):
-    cleaner = make_cleaner()
-    blocks = [make_title("Introduction"), make_title("Methods"), make_title("Results")]
-    mock_instance = MagicMock()
-    mock_instance.classify_methods.return_value = None
-    mock_instance.classify_results.return_value = None
-    mock_instance.classify_discussion.return_value = None
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier", return_value=mock_instance):
-        with caplog.at_level("WARNING"):
-            cleaner._enforce_imrad_headings(blocks)
-    assert "Discussion" not in caplog.text
-
-
-# ---------------------------------------------------------------------------
-# clean_from_json — integration (filesystem patched, no LLM)
+# clean_from_json — integration (filesystem patched, no heading model)
 # ---------------------------------------------------------------------------
 
 # Document.from_file expects a raw list[list[dict]] — pages of blocks.
@@ -385,12 +323,12 @@ def test_clean_from_json_writes_markdown_file(tmp_path):
     assert pub.final_md_filepath.exists()
 
 
-def test_clean_from_json_does_not_call_llm_when_imrad_disabled(tmp_path):
+def test_clean_from_json_does_not_load_model_when_imrad_disabled(tmp_path):
     pub = _write_pub(tmp_path)
     cleaner = make_cleaner(normalise_imrad=False)
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier") as mock_llm:
+    with patch("biomarkit.standardisation.text_cleaning.cleaner.load_heading_classifier") as mock_load:
         cleaner.clean_from_json(pub)
-    mock_llm.assert_not_called()
+    mock_load.assert_not_called()
 
 
 def test_clean_all_calls_clean_from_json_for_each_pub(tmp_path):
@@ -425,19 +363,6 @@ def test_clean_all_parallel_processes_all_pubs(tmp_path):
     assert pubs[2].final_md_filepath is None
 
 
-def test_classifier_is_constructed_once():
-    cleaner = make_cleaner()
-    blocks = [make_paragraph("no intro heading"), make_paragraph("body")]
-    mock_instance = MagicMock()
-    mock_instance.classify_intro.return_value = None
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier",
-               return_value=mock_instance) as mock_llm:
-        cleaner._find_introduction_start(blocks)
-        cleaner._find_introduction_start(blocks)
-    mock_llm.assert_called_once()
-    assert mock_instance.classify_intro.call_count == 2
-
-
 def test_clean_from_json_updates_cache(tmp_path):
     import sqlite3
     from biomarkit.text_download.database.database import create_database
@@ -464,48 +389,6 @@ def test_clean_from_json_updates_cache(tmp_path):
     assert row[0].endswith(".md")
 
 
-# ---------------------------------------------------------------------------
-# _find_core_text_end
-# ---------------------------------------------------------------------------
-
-def test_find_core_text_end_inserts_end_marker_via_regex_no_llm():
-    cleaner = make_cleaner()
-    blocks = [make_title("Introduction"), make_paragraph("body"), make_title("References")]
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier") as mock_llm:
-        result = cleaner._find_core_text_end(blocks)
-    mock_llm.assert_not_called()
-    titles = [b.content.title_content[0].content for b in result if b.type == "title"]
-    assert "end" in titles
-
-
-def test_find_core_text_end_inserts_end_marker_via_llm():
-    cleaner = make_cleaner()
-    blocks = [make_title("Introduction"), make_paragraph("body"), make_title("Publisher's Note")]
-    mock_instance = MagicMock()
-    mock_instance.classify_end.return_value = 2
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier", return_value=mock_instance):
-        result = cleaner._find_core_text_end(blocks)
-    mock_instance.classify_end.assert_called_once()
-    titles = [b.content.title_content[0].content for b in result if b.type == "title"]
-    assert "end" in titles
-
-
-def test_find_core_text_end_regex_skips_back_matter_before_introduction():
-    cleaner = make_cleaner()
-    blocks = [
-        make_title("Abbreviations"),
-        make_title("Introduction"),
-        make_paragraph("body"),
-        make_title("References"),
-        make_paragraph("ref list"),
-    ]
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier") as mock_llm:
-        result = cleaner._find_core_text_end(blocks)
-    mock_llm.assert_not_called()
-    titles = [b.content.title_content[0].content for b in result if b.type == "title"]
-    assert titles == ["Abbreviations", "Introduction", "end"]
-
-
 @pytest.mark.parametrize("text", [
     "References", "5. References", "Literature Cited", "Acknowledgements", "Acknowledgments",
     "Funding", "Supplementary Material", "Supplementary Information", "Data Availability Statement",
@@ -519,171 +402,3 @@ def test_is_end_heading_matches(text):
 @pytest.mark.parametrize("text", ["Results", "Discussion", "Methods", "Introduction", "Ethics approval"])
 def test_is_end_heading_no_match(text):
     assert not Cleaner._is_end_heading(make_title(text))
-
-
-@pytest.mark.parametrize("llm_index, accepted", [(6, True), (0, False)])
-def test_find_core_text_end_methods_last_accepts_index_after_discussion(llm_index, accepted):
-    # STAR Methods style: Methods comes after Discussion, so it must not raise the minimum end index.
-    cleaner = make_cleaner()
-    blocks = [
-        make_title("Introduction"),      # 0
-        make_paragraph("i"),             # 1
-        make_title("Results"),           # 2
-        make_paragraph("r"),             # 3
-        make_title("Discussion"),        # 4
-        make_paragraph("d"),             # 5
-        make_title("Publisher's Note"),  # 6
-        make_title("STAR Methods"),      # 7
-        make_paragraph("m"),             # 8
-    ]
-    mock_instance = MagicMock()
-    mock_instance.classify_end.return_value = llm_index
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier", return_value=mock_instance):
-        result = cleaner._find_core_text_end(blocks)
-    titles = [b.content.title_content[0].content for b in result if b.type == "title"]
-    assert ("end" in titles) is accepted
-
-
-def test_find_core_text_end_llm_returns_none_logs_warning(caplog):
-    cleaner = make_cleaner()
-    blocks = [make_title("Introduction"), make_paragraph("body")]
-    mock_instance = MagicMock()
-    mock_instance.classify_end.return_value = None
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier", return_value=mock_instance):
-        with caplog.at_level("WARNING"):
-            result = cleaner._find_core_text_end(blocks)
-    assert result == blocks
-    assert "LLM could not identify end" in caplog.text
-
-
-def test_find_core_text_end_no_headings_logs_warning(caplog):
-    cleaner = make_cleaner()
-    blocks = [make_paragraph("no headings here")]
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier") as mock_llm:
-        with caplog.at_level("WARNING"):
-            result = cleaner._find_core_text_end(blocks)
-    mock_llm.assert_not_called()
-    assert "no headings found" in caplog.text
-
-
-def test_find_core_text_end_rejects_index_before_introduction(caplog):
-    # LLM returns index 0 (a front-matter heading) which is before Introduction at index 2.
-    # The guard should reject it and return the original block list unchanged.
-    cleaner = make_cleaner()
-    blocks = [
-        make_title("Keywords"),
-        make_paragraph("abstract text"),
-        make_title("Introduction"),
-        make_paragraph("body"),
-        make_title("Methods"),
-        make_paragraph("methods text"),
-    ]
-    mock_instance = MagicMock()
-    mock_instance.classify_end.return_value = 0
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier", return_value=mock_instance):
-        with caplog.at_level("WARNING"):
-            result = cleaner._find_core_text_end(blocks)
-    assert result == blocks
-    assert "before or at Introduction" in caplog.text
-    titles = [b.content.title_content[0].content for b in result if b.type == "title"]
-    assert "end" not in titles
-
-
-def test_find_core_text_end_rejects_index_equal_to_introduction(caplog):
-    # LLM returns the Introduction block itself — must be rejected (end must come after it).
-    cleaner = make_cleaner()
-    blocks = [
-        make_title("Introduction"),
-        make_paragraph("body"),
-        make_title("Methods"),
-    ]
-    mock_instance = MagicMock()
-    mock_instance.classify_end.return_value = 0  # index of Introduction
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier", return_value=mock_instance):
-        with caplog.at_level("WARNING"):
-            result = cleaner._find_core_text_end(blocks)
-    assert result == blocks
-    assert "before or at Introduction" in caplog.text
-
-
-def test_find_core_text_end_accepts_index_after_methods_when_no_introduction(caplog):
-    # No Introduction heading present — an end index after Methods should be accepted normally.
-    cleaner = make_cleaner()
-    blocks = [
-        make_title("Methods"),
-        make_paragraph("methods text"),
-        make_title("Results"),
-        make_paragraph("results text"),
-        make_title("Publisher's Note"),
-    ]
-    mock_instance = MagicMock()
-    mock_instance.classify_end.return_value = 4  # Publisher's Note — after Methods
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier", return_value=mock_instance):
-        result = cleaner._find_core_text_end(blocks)
-    titles = [b.content.title_content[0].content for b in result if b.type == "title"]
-    assert "end" in titles
-
-
-def test_find_core_text_end_full_pipeline_empty_output_prevented():
-    # Regression: simulates the Royal Society paper pattern where front-matter headings
-    # (Keywords at index 0) appear before Introduction (index 2). If the LLM picks index 0,
-    # _trim_to_core_text would produce an empty list. The guard must prevent this.
-    cleaner = make_cleaner()
-    blocks = [
-        make_title("Keywords"),       # 0 — front-matter
-        make_paragraph("kw text"),    # 1
-        make_title("Introduction"),   # 2
-        make_paragraph("intro body"), # 3
-        make_title("Methods"),        # 4
-        make_paragraph("methods"),    # 5
-        make_title("Results"),        # 6
-        make_paragraph("results"),    # 7
-    ]
-    mock_instance = MagicMock()
-    mock_instance.classify_end.return_value = 0  # bad LLM pick — front-matter
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier", return_value=mock_instance):
-        result = cleaner._find_core_text_end(blocks)
-    # No "end" marker inserted — _trim_to_core_text will keep everything from Introduction onward
-    trimmed = cleaner._trim_to_core_text(result)
-    assert len(trimmed) > 0
-    assert trimmed[0].content.title_content[0].content == "Introduction"
-
-def _imrad_blocks_without_back_matter():
-    return [
-        make_title("Introduction"),  # 0
-        make_paragraph("i"),         # 1
-        make_title("Methods"),       # 2
-        make_paragraph("m"),         # 3
-        make_title("Results"),       # 4
-        make_paragraph("r"),         # 5
-        make_title("Conclusions"),   # 6
-        make_paragraph("c1"),        # 7
-        make_paragraph("c2"),        # 8
-    ]
-
-
-def test_find_core_text_end_offers_no_end_sentinel_to_llm():
-    cleaner = make_cleaner()
-    blocks = _imrad_blocks_without_back_matter()
-    mock_instance = MagicMock()
-    mock_instance.classify_end.return_value = len(blocks)
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier", return_value=mock_instance):
-        result = cleaner._find_core_text_end(blocks)
-    context = mock_instance.classify_end.call_args[0][0]
-    assert context[len(blocks)] == "[end of document]"
-    assert cleaner._trim_to_core_text(result) == blocks
-
-
-@pytest.mark.parametrize("last_heading", ["Conclusions", "Discussion", "5. Results", "Methods"])
-def test_find_core_text_end_llm_picking_core_section_keeps_final_section(last_heading):
-    # Regression: the LLM picking the final (scientific) heading used to truncate that whole section.
-    cleaner = make_cleaner()
-    blocks = _imrad_blocks_without_back_matter()
-    blocks[6] = make_title(last_heading)
-    mock_instance = MagicMock()
-    mock_instance.classify_end.return_value = 6
-    with patch("biomarkit.standardisation.text_cleaning.cleaner.LlamaClassifier", return_value=mock_instance):
-        result = cleaner._find_core_text_end(blocks)
-    trimmed = cleaner._trim_to_core_text(result)
-    assert len(trimmed) == 9
-    assert trimmed[-1].content.paragraph_content[0].content == "c2"

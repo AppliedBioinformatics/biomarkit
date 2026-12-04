@@ -334,20 +334,12 @@ def test_load_corpus_does_not_touch_secrets_env(tmp_path, scopus_src, monkeypatc
 # standardise_text tests
 # ---------------------------------------------------------------------------
 
-def test_standardise_text_skips_preflight_when_imrad_off():
+def test_standardise_text_needs_no_server_for_imrad():
+    # The heading model loads inside the Cleaner (regex only if it is unavailable), so there is no preflight check.
     from biomarkit.pipeline import standardise_text
-    with patch("biomarkit.standardisation.generics.prepare_standardisation") as mock_preflight, \
-            patch("biomarkit.standardisation.text_cleaning.cleaner.Cleaner"):
-        standardise_text([], normalise_imrad=False)
-    mock_preflight.assert_not_called()
-
-
-def test_standardise_text_raises_when_imrad_on_and_llm_unavailable():
-    from biomarkit.pipeline import standardise_text
-    with patch("biomarkit.standardisation.generics.prepare_standardisation", return_value=False), \
-            patch("biomarkit.standardisation.text_cleaning.cleaner.Cleaner"):
-        with pytest.raises(RuntimeError):
-            standardise_text([], normalise_imrad=True)
+    with patch("biomarkit.standardisation.text_cleaning.cleaner.Cleaner") as mock_cleaner:
+        standardise_text([], normalise_imrad=True)
+    mock_cleaner.assert_called_once()
 
 
 def test_load_corpus_does_not_import_plotly_or_playwright(tmp_path):
