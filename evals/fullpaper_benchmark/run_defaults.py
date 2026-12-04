@@ -4,7 +4,7 @@ Render the full-paper benchmark with standardise_text()'s default keep_ options 
     uv run python evals/fullpaper_benchmark/run_defaults.py   # biomarkit environment; run run_flags.py first
 
 Reuses run_flags.py's cached conversions and writes ../parser_benchmark/preds/flags/<pdf|bioc>/defaults/<id>.md.
-normalise_imrad is off (it needs an LLM and only renames headings).
+normalise_imrad is off, its default.
 """
 import inspect
 
@@ -18,7 +18,7 @@ from biomarkit.text_transformation.converters.mineru_pdf_to_md import MinerUPdfT
 from run_flags import OUT, ROOT, publication
 
 DEFAULTS = {k: p.default for k, p in inspect.signature(bmk.standardise_text).parameters.items()
-            if k.startswith("keep_")}
+            if k.startswith("keep_") or k == "normalise_imrad"}
 
 if __name__ == "__main__":
     bmk.load_corpus(ROOT / "corpus")
@@ -32,7 +32,7 @@ if __name__ == "__main__":
     MinerUPdfTransformer(publication_list=list(routes["pdf"].values()), mineru_tier="standard").transform_all()
     BioCXmlTransformer(publication_list=list(routes["bioc"].values())).transform_all()
 
-    cleaner = Cleaner([], {**DEFAULTS, "normalise_imrad": False}, cache=None)
+    cleaner = Cleaner([], DEFAULTS, cache=None)
     for route, pubs in routes.items():
         out = OUT / route / "defaults"
         out.mkdir(parents=True, exist_ok=True)

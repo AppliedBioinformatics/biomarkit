@@ -7,10 +7,11 @@ The easiest way to install the package is using [pip](https://pip.pypa.io/en/sta
 ```bash
 pip install --upgrade pip
 pip install uv
-uv pip install "biomarkit[mineru]"
+uv pip install "biomarkit[all]"
 ```
-The `[mineru]` extra installs MinerU and PyTorch for PDF conversion. Leave it off if you only download papers,
-convert Elsevier XML or standardise existing content lists.
+The `[all]` extra installs MinerU and PyTorch for PDF conversion (`[mineru]`) and the IMRaD heading classifier
+(`[imrad]`); either can be installed on its own. Leave the extras off for a light install if you only download
+papers, convert Elsevier or BioC XML or standardise existing content lists.
 ### Workspace directory and secrets.env.
 By default, biomarkit creates a `corpora/` folder in your **current working directory** and looks for `secrets.env`
 there too. To use a different location, set the `BIOMARKIT_DIR` environment variable before running your script:
@@ -239,7 +240,7 @@ are rendered as plain text (for PMC BioC XML: footnotes and published peer-revie
 are removed.
 
 ### Removing paper boilerplate with `normalise_imrad` flag.
-`normalise_imrad` - If set to True (default), every heading is labelled as the start of the Introduction, Methods,
+`normalise_imrad` - If set to True (default False), every heading is labelled as the start of the Introduction, Methods,
 Results or Discussion, as a heading to flatten into body text (subsections, Conclusions, figure titles, run-in
 headings), or as front/back matter to cut together with its content (title, abstract, acknowledgements, funding,
 declarations, references). Section-start headings are renamed to `# Introduction`, `# Methods`, `# Results` and

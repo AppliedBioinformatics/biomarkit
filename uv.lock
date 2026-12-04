@@ -109,6 +109,13 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+all = [
+    { name = "laya" },
+    { name = "mineru", extra = ["torch"] },
+    { name = "torch" },
+    { name = "torchvision", version = "0.24.1", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux'" },
+    { name = "torchvision", version = "0.24.1+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "platform_machine != 'aarch64' or platform_python_implementation != 'CPython' or sys_platform != 'linux'" },
+]
 dev = [
     { name = "coverage" },
     { name = "pytest" },
@@ -126,6 +133,7 @@ mineru = [
 
 [package.metadata]
 requires-dist = [
+    { name = "biomarkit", extras = ["mineru", "imrad"], marker = "extra == 'all'" },
     { name = "coverage", marker = "extra == 'dev'", specifier = ">=7.11.0" },
     { name = "laya", marker = "extra == 'imrad'", specifier = "==0.5.12" },
     { name = "mineru", extras = ["torch"], marker = "extra == 'mineru'", specifier = ">=4.0.12,<5" },
@@ -142,7 +150,7 @@ requires-dist = [
     { name = "tqdm", specifier = ">=4.67.0" },
     { name = "wiley-tdm", specifier = ">=1.0.0" },
 ]
-provides-extras = ["dev", "imrad", "mineru"]
+provides-extras = ["dev", "imrad", "mineru", "all"]
 
 [[package]]
 name = "brotli"

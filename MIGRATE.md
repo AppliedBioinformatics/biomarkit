@@ -301,6 +301,9 @@ Other changes in this release need no code change:
   fine-tuned heading classifier, downloaded from the Hugging Face Hub on first use. `LLM_BASE_URL` and
   `LLM_MODEL_NAME` in `secrets.env` are no longer read and can be deleted. Without the extra, `standardise_text()`
   runs with the regexes only instead of raising a `RuntimeError`.
+- **Behaviour change:** `normalise_imrad` now defaults to `False` (CLI: `--imrad` replaces `--no-imrad`). Pass
+  `normalise_imrad=True` to keep the previous behaviour.
+- `pip install "biomarkit[all]"` installs both optional parts (`[mineru]` and `[imrad]`).
 - **Code change:** `standardise_text(force_imrad_structure=...)` is renamed to `normalise_imrad=...`, since IMRAD
   headings are not guaranteed. The old keyword raises a `TypeError`.
 - Download clients pause `rate_limit_delay` seconds between papers instead of using their HTTP timeout as the

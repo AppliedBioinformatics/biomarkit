@@ -23,6 +23,8 @@ dev = ["coverage>=7.11.0", "pytest>=8.4.2"]
 imrad = ["laya==0.5.12", "torch==2.9.1"]
 # PDF conversion in transform_text(). Not needed for downloading, Elsevier XML conversion or standardisation.
 mineru = ["mineru[torch]>=4.0.12,<5", "torch==2.9.1", "torchvision==0.24.1"]
+# Everything: PDF conversion and the heading classifier.
+all = ["biomarkit[mineru,imrad]"]
 
 [project.scripts]
 biomarkit = "biomarkit.cli:main"

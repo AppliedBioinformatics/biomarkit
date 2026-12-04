@@ -38,7 +38,7 @@ document. Supports parameters for toggling inclusion of manuscript sections: fig
 LaTeX (`keep_inline_latex`, kept by default), display equations (`keep_display_latex`), and page boilerplate (`keep_boilerplate`: page headers, footers, page numbers, page footnotes, margin
 text, plus footnotes and peer-review history in PMC BioC XML; removed by default).
 
-The "normalise_imrad" parameter attempts to rename each output Markdown file's sections to "Introduction",
+The "normalise_imrad" parameter (off by default) attempts to rename each output Markdown file's sections to "Introduction",
 "Methods", "Results" and "Discussion". This is best effort: a section that can't be identified is left as-is.
 
 ---
@@ -155,20 +155,22 @@ MinerU downloads its models (~2–3 GB, into `~/.mineru/models`) automatically t
 To download them ahead of time, run `mineru-kit models download --tier standard`.
 
 ## Installation
-Install with [uv](https://github.com/astral-sh/uv), including PDF conversion:
+Install everything (PDF conversion and the IMRaD heading classifier) with [uv](https://github.com/astral-sh/uv):
 
 ```bash
-uv pip install "biomarkit[mineru,imrad]"
+uv pip install "biomarkit[all]"
 ```
 
 Or with pip:
 ```bash
-pip install "biomarkit[mineru,imrad]"
+pip install "biomarkit[all]"
 ```
 
-Leave off both extras for a lighter install without PyTorch if you only download papers, convert Elsevier XML or
-standardise without the heading classifier. From a source checkout, use
-`uv sync --extra mineru --extra imrad --extra dev`.
+`pip install biomarkit` on its own is a light install without PyTorch, for downloading papers, converting Elsevier
+and BioC XML and standardising without the heading classifier. The two parts of `[all]` can also be installed
+separately: `[mineru]` (PDF conversion) and `[imrad]` (heading classifier). On Windows, pip installs CPU-only
+PyTorch unless you add `--extra-index-url https://download.pytorch.org/whl/cu128`; uv picks the CUDA build
+automatically. From a source checkout, use `uv sync --extra all --extra dev`.
 
 ### Command line
 The whole pipeline can also be run from a terminal:

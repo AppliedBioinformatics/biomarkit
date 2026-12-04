@@ -361,7 +361,7 @@ def standardise_text(
     keep_display_latex: bool = False,
     keep_references: bool = False,
     keep_boilerplate: bool = False,
-    normalise_imrad: bool = True,
+    normalise_imrad: bool = False,
     max_workers: int = 4,
 ) -> list[Publication]:
     """
@@ -396,7 +396,7 @@ def standardise_text(
         When False, page headers, footers, page numbers, page footnotes, margin text and tables of contents are
         removed. For PMC BioC XML, footnotes and published peer-review history are removed; Elsevier XML contains
         none of these.
-    normalise_imrad : bool, default True
+    normalise_imrad : bool, default False
         When True, trim each paper to its core text and rename the heading that starts each section to
         Introduction / Methods / Results / Discussion. Each heading is labelled by the section regexes, or else by
         the heading classifier: a section start, a heading to flatten into body text (subsections, Conclusions,

@@ -9,7 +9,7 @@ def test_main_wires_flags_to_pipeline():
             patch("biomarkit.cli.download_corpus") as mock_download, \
             patch("biomarkit.cli.transform_text", return_value=["converted"]) as mock_transform, \
             patch("biomarkit.cli.standardise_text") as mock_standardise:
-        main(["my_corpus", "--skip-download", "--mineru-tier", "basic", "--no-imrad", "--keep-tables", "--keep-boilerplate",
+        main(["my_corpus", "--skip-download", "--mineru-tier", "basic", "--keep-tables", "--keep-boilerplate",
               "--log-level", "DEBUG"])
 
     mock_logging.assert_called_once_with(level=10)
@@ -69,8 +69,9 @@ def test_main_latex_flags():
             patch("biomarkit.cli.load_corpus", return_value=["pub"]), \
             patch("biomarkit.cli.transform_text", return_value=["converted"]), \
             patch("biomarkit.cli.standardise_text") as mock_standardise:
-        main(["my_corpus", "--skip-download", "--no-imrad", "--no-inline-latex", "--keep-display-latex"])
+        main(["my_corpus", "--skip-download", "--imrad", "--no-inline-latex", "--keep-display-latex"])
 
     kwargs = mock_standardise.call_args.kwargs
     assert kwargs["keep_inline_latex"] is False
     assert kwargs["keep_display_latex"] is True
+    assert kwargs["normalise_imrad"] is True
