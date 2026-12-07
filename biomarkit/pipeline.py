@@ -360,7 +360,7 @@ def standardise_text(
     keep_inline_latex: bool = True,
     keep_display_latex: bool = False,
     keep_references: bool = False,
-    keep_boilerplate: bool = False,
+    keep_page_furniture: bool = False,
     normalise_imrad: bool = False,
     max_workers: int = 4,
 ) -> list[Publication]:
@@ -392,7 +392,7 @@ def standardise_text(
         When False, display (standalone) equations are replaced with a placeholder.
     keep_references : bool, default False
         When False, reference lists are replaced with a placeholder. Text outside the reference list is never removed.
-    keep_boilerplate : bool, default False
+    keep_page_furniture : bool, default False
         When False, page headers, footers, page numbers, page footnotes, margin text and tables of contents are
         removed. For PMC BioC XML, footnotes and published peer-review history are removed; Elsevier XML contains
         none of these.
@@ -425,7 +425,7 @@ def standardise_text(
                "keep_inline_latex": keep_inline_latex,
                "keep_display_latex": keep_display_latex,
                "keep_references": keep_references,
-               "keep_boilerplate": keep_boilerplate,
+               "keep_page_furniture": keep_page_furniture,
                "normalise_imrad": normalise_imrad}
 
     # Instantiate the Cleaner class and clean the publications according to the params defined by the user.

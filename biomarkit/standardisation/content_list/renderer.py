@@ -22,7 +22,7 @@ from biomarkit.standardisation.content_list.schema import (
     TitleBlock,
 )
 
-# Page furniture kept with keep_boilerplate=True is rendered as plain text.
+# Page furniture kept with keep_page_furniture=True is rendered as plain text.
 _PAGE_BLOCKS = (PageHeaderBlock, PageFooterBlock, PageFootnoteBlock, PageNumberBlock, PageAsideTextBlock)
 
 _LEVEL_TO_HASHES = {1: "#", 2: "##", 3: "###", 4: "####"}

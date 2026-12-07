@@ -40,7 +40,7 @@ def test_cleaner_produces_markdown_from_fixture(tmp_path, active_corpus):
 
     cleaner = Cleaner(publications=[], cache=None, context=dict(
         keep_figures=True, keep_tables=True, keep_inline_latex=True, keep_display_latex=True, keep_references=True,
-        keep_boilerplate=False,
+        keep_page_furniture=False,
         normalise_imrad=False))
     markdown = cleaner.clean_from_json(pub)
 
@@ -51,7 +51,7 @@ def test_cleaner_produces_markdown_from_fixture(tmp_path, active_corpus):
     assert pub.final_md_filepath == active_corpus.final_md_dir / "paper.md"
 
 
-def test_keep_boilerplate_controls_page_furniture(tmp_path, active_corpus):
+def test_keep_page_furniture(tmp_path, active_corpus):
     from biomarkit.standardisation.text_cleaning.cleaner import Cleaner
 
     pdf = tmp_path / "paper.pdf"
@@ -64,8 +64,8 @@ def test_keep_boilerplate_controls_page_furniture(tmp_path, active_corpus):
     base = dict(keep_figures=True, keep_tables=True, keep_inline_latex=True, keep_display_latex=True,
                 keep_references=True, normalise_imrad=False)
 
-    kept = Cleaner(publications=[], cache=None, context={**base, "keep_boilerplate": True}).clean_from_json(pub)
-    removed = Cleaner(publications=[], cache=None, context={**base, "keep_boilerplate": False}).clean_from_json(pub)
+    kept = Cleaner(publications=[], cache=None, context={**base, "keep_page_furniture": True}).clean_from_json(pub)
+    removed = Cleaner(publications=[], cache=None, context={**base, "keep_page_furniture": False}).clean_from_json(pub)
 
     for text in ("*Correspondence:", "Page 2 of 24"):
         assert text in kept

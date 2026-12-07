@@ -235,7 +235,7 @@ False, each inline equation is replaced with a <latex_removed> tag. Inline LaTeX
 statistics, so it is kept by default.
 * `keep_references` - If True, references will be rendered within the final Markdown file. If False (default), each
 reference list is replaced with a <references_removed> tag. The "References" heading and all other text are kept.
-* `keep_boilerplate` - If True, page headers, footers, page numbers, page footnotes, margin text and tables of contents
+* `keep_page_furniture` - If True, page headers, footers, page numbers, page footnotes, margin text and tables of contents
 are rendered as plain text (for PMC BioC XML: footnotes and published peer-review history). If False (default), they
 are removed.
 

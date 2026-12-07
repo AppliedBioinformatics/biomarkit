@@ -3,7 +3,7 @@
 # dependencies = ["pandas==3.1.1", "rapidfuzz==3.14.6", "tabulate"]
 # ///
 """
-Label what keep_boilerplate and keep_inline_latex remove, using each article's full JATS XML (Supplementary Table 13).
+Label what keep_page_furniture and keep_inline_latex remove, using each article's full JATS XML (Supplementary Table 13).
 
     uv run evals/fullpaper_benchmark/score_jats.py
 

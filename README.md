@@ -35,7 +35,7 @@ including raw texts and figures.
 ### Convert all manuscripts to a customisable Markdown format with `standardise_text()`.
 Converts JSON-structured text into a standardised Markdown format. A single Markdown file is generated for each
 document. Supports parameters for toggling inclusion of manuscript sections: figures, tables, references, inline
-LaTeX (`keep_inline_latex`, kept by default), display equations (`keep_display_latex`), and page boilerplate (`keep_boilerplate`: page headers, footers, page numbers, page footnotes, margin
+LaTeX (`keep_inline_latex`, kept by default), display equations (`keep_display_latex`), and page furniture (`keep_page_furniture`: page headers, footers, page numbers, page footnotes, margin
 text, plus footnotes and peer-review history in PMC BioC XML; removed by default).
 
 The "normalise_imrad" parameter (off by default) attempts to rename each output Markdown file's sections to "Introduction",

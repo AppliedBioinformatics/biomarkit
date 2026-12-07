@@ -72,7 +72,7 @@ class Cleaner:
         self.keep_inline_latex = context["keep_inline_latex"]
         self.keep_display_latex = context["keep_display_latex"]
         self.keep_references = context["keep_references"]
-        self.keep_boilerplate = context["keep_boilerplate"]
+        self.keep_page_furniture = context["keep_page_furniture"]
         self.normalise_imrad = context["normalise_imrad"]
 
     def _truncate_core_text(self, blocks):
@@ -265,7 +265,7 @@ class Cleaner:
         Cleans and processes a publication's content from its JSON structure file into markdown format.
 
         The method processes the content of a given publication's JSON file by first applying transformations such as
-        removing boilerplate blocks, references, figures, tables, and LaTeX, based on user preferences.
+        removing page furniture, references, figures, tables, and LaTeX, based on user preferences.
         Additionally, it supports optional restructuring of content into the IMRaD (Introduction, Methods, Results,
         and Discussion) structure.
 
@@ -285,7 +285,7 @@ class Cleaner:
         blocks = doc.blocks()
 
         # Optional filters depending on user preferences.
-        if not self.keep_boilerplate:
+        if not self.keep_page_furniture:
             blocks = remove_boilerplate(blocks)
         if not self.keep_references:
             blocks = remove_references(blocks)

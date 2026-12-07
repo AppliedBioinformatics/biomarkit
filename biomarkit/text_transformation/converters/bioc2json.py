@@ -4,7 +4,7 @@ block format. BioC is a flat list of passages, each tagged with a "type" infon (
 and a "section_type" infon (INTRO, METHODS, TABLE, FIG, REF, ...). Table and figure parts share an "id" infon.
 
 BioC drops formulas from the passage text, so no equation blocks are produced. Footnote passages and published peer-review
-history (REVIEW_INFO) are written as page_footnote / page_aside_text blocks, so keep_boilerplate controls them.
+history (REVIEW_INFO) are written as page_footnote / page_aside_text blocks, so keep_page_furniture controls them.
 """
 
 import json
@@ -178,7 +178,7 @@ def parse_bioc_xml_to_blocks(xml_path: str) -> list:
         if section == "REF" or not text:
             continue
 
-        # Journal boilerplate, removed by keep_boilerplate=False like MinerU's page-level blocks.
+        # Journal page furniture, removed by keep_page_furniture=False like MinerU's page-level blocks.
         if ptype == "footnote":
             blocks.append(_footnote_block(text))
             continue

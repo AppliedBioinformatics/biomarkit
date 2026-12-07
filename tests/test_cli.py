@@ -9,7 +9,7 @@ def test_main_wires_flags_to_pipeline():
             patch("biomarkit.cli.download_corpus") as mock_download, \
             patch("biomarkit.cli.transform_text", return_value=["converted"]) as mock_transform, \
             patch("biomarkit.cli.standardise_text") as mock_standardise:
-        main(["my_corpus", "--skip-download", "--mineru-tier", "basic", "--keep-tables", "--keep-boilerplate",
+        main(["my_corpus", "--skip-download", "--mineru-tier", "basic", "--keep-tables", "--keep-page-furniture",
               "--log-level", "DEBUG"])
 
     mock_logging.assert_called_once_with(level=10)
@@ -22,7 +22,7 @@ def test_main_wires_flags_to_pipeline():
     assert kwargs["normalise_imrad"] is False
     assert kwargs["keep_tables"] is True
     assert kwargs["keep_figures"] is False
-    assert kwargs["keep_boilerplate"] is True
+    assert kwargs["keep_page_furniture"] is True
     assert kwargs["keep_inline_latex"] is True
     assert kwargs["keep_display_latex"] is False
     assert kwargs["max_workers"] == 4

@@ -1,5 +1,5 @@
 """
-Render the full-paper benchmark through biomarkit's keep_ filters (figures, tables, references, boilerplate and
+Render the full-paper benchmark through biomarkit's keep_ filters (figures, tables, references, page furniture and
 inline LaTeX).
 
     uv run python evals/fullpaper_benchmark/run_flags.py   # biomarkit environment
@@ -24,14 +24,14 @@ from biomarkit.text_transformation.converters.mineru_pdf_to_md import MinerUPdfT
 ROOT = Path(__file__).parent
 OUT = ROOT.parent / "parser_benchmark" / "preds" / "flags"
 # Every option is kept unless a condition sets it to False, so each condition changes only the options it names.
-FIXED = {"keep_boilerplate": True, "keep_inline_latex": True, "keep_display_latex": True, "normalise_imrad": False}
+FIXED = {"keep_page_furniture": True, "keep_inline_latex": True, "keep_display_latex": True, "normalise_imrad": False}
 CONDITIONS = {
     "all_kept": dict(keep_figures=True, keep_tables=True, keep_references=True),
     "no_figures": dict(keep_figures=False, keep_tables=True, keep_references=True),
     "no_tables": dict(keep_figures=True, keep_tables=False, keep_references=True),
     "no_references": dict(keep_figures=True, keep_tables=True, keep_references=False),
     "no_all3": dict(keep_figures=False, keep_tables=False, keep_references=False),
-    "no_boilerplate": dict(keep_figures=True, keep_tables=True, keep_references=True, keep_boilerplate=False),
+    "no_boilerplate": dict(keep_figures=True, keep_tables=True, keep_references=True, keep_page_furniture=False),
     "no_inline_latex": dict(keep_figures=True, keep_tables=True, keep_references=True, keep_inline_latex=False),
 }
 

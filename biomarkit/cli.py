@@ -19,7 +19,7 @@ def main(argv=None):
     p.add_argument("--mineru-tier", choices=MINERU_TIER_CHOICES, default="standard")
     p.add_argument("--mineru-batch-size", type=int, help="PDFs per MinerU worker process (default: all at once).")
     p.add_argument("--xml-workers", type=int, help="Processes for Elsevier XML parsing (default: CPU cores - 1).")
-    for kind in ("figures", "tables", "display-latex", "references", "boilerplate"):
+    for kind in ("figures", "tables", "display-latex", "references", "page-furniture"):
         p.add_argument(f"--keep-{kind}", action="store_true",
                        help=f"Keep {kind.replace('-', ' ')} in the final Markdown.")
     p.add_argument("--no-inline-latex", action="store_true", help="Replace inline LaTeX with a placeholder.")
@@ -46,7 +46,7 @@ def main(argv=None):
         standardise_text(publications, keep_figures=args.keep_figures, keep_tables=args.keep_tables,
                          keep_inline_latex=not args.no_inline_latex, keep_display_latex=args.keep_display_latex,
                          keep_references=args.keep_references,
-                         keep_boilerplate=args.keep_boilerplate,
+                         keep_page_furniture=args.keep_page_furniture,
                          normalise_imrad=args.imrad, max_workers=args.max_workers)
 
 
