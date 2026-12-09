@@ -26,3 +26,12 @@ cover_letter_bioinformatics.docx
 ST1.csv
 /bugs/
 /CLAUDE.md
+
+# Word/Excel files (manuscript drafts, supplementary tables) and Office lock files
+*.doc
+*.docx
+*.xls
+*.xlsx
+*.xlsm
+~$*
+~WRL*.tmp

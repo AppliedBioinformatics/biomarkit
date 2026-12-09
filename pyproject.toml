@@ -33,6 +33,10 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["biomarkit"]
 
+# Only ship the package, tests and top-level docs, never local manuscripts or data dropped into the repo.
+[tool.hatch.build.targets.sdist]
+include = ["biomarkit/**/*.py", "tests", "README.md", "LICENSE", "MIGRATE.md", "secrets.env.example"]
+
 [tool.uv]
 index-strategy = "unsafe-best-match"
 required-environments = [
