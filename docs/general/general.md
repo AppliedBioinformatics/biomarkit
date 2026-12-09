@@ -2,16 +2,16 @@
 
 ----
 ## Installation and Setup.
-The easiest way to install the package is using [pip](https://pip.pypa.io/en/stable/installation/) and 
-[uv](https://docs.astral.sh/uv/getting-started/installation/).
+Biomarkit needs Python 3.12. The easiest way to install the package is using
+[uv](https://docs.astral.sh/uv/getting-started/installation/):
 ```bash
-pip install --upgrade pip
-pip install uv
-uv pip install "biomarkit[all]"
+uv pip install "biomarkit[all]"                          # Linux (CUDA torch from PyPI)
+uv pip install "biomarkit[all]" --torch-backend=cu128    # Windows with an NVIDIA GPU
 ```
-The `[all]` extra installs MinerU and PyTorch for PDF conversion (`[mineru]`) and the IMRaD heading classifier
-(`[imrad]`); either can be installed on its own. Leave the extras off for a light install if you only download
-papers, convert Elsevier or BioC XML or standardise existing content lists.
+The `[all]` extra installs MinerU and PyTorch for PDF conversion and the IMRaD heading classifier. Leave it off for
+a light install if you only download papers, convert Elsevier or BioC XML or standardise existing content lists. With pip on Windows, use
+`--extra-index-url https://download.pytorch.org/whl/cu128` in place of `--torch-backend`. See the
+[README](../../README.md#installation) for the full table of install options.
 ### Workspace directory and secrets.env.
 By default, biomarkit creates a `corpora/` folder in your **current working directory** and looks for `secrets.env`
 there too. To use a different location, set the `BIOMARKIT_DIR` environment variable before running your script:
@@ -67,6 +67,22 @@ folder path (e.g. `load_corpus("/data/corpora/my_new_corpus", ...)`).
     ├── logs/            # Run logs
     └── sqlite.db        # SQLite cache for this corpus
 ```
+
+### Starting from a list of DOIs instead.
+If you don't have a Scopus export, build an empty corpus and download from a DOI list. `download_dois()` takes a text
+file (one DOI per line; blank lines and `#` comments are skipped; `https://doi.org/` and `doi:` prefixes are stripped)
+or a Python list, and fetches title, year, publisher and abstract from [Crossref](https://api.crossref.org):
+
+```python
+import biomarkit
+biomarkit.load_corpus("my_doi_corpus", build=True)
+publications = biomarkit.download_dois("dois.txt", check_opensource=True, generate_report=True)
+```
+
+DOIs Crossref can't resolve (e.g. arXiv or DataCite DOIs) are logged and skipped. It takes the same
+`check_opensource`, `generate_report` and `infer_publisher_from_doi` parameters as `download_corpus()`. A DOI corpus
+has no `scopus.csv`, so `load_corpus()` returns an empty list for it: re-run `download_dois()` with the same list to
+get the publications back (downloaded papers are loaded from the cache, not downloaded again).
 
 ### Running in batch jobs.
 The build prompt only appears when Python is running interactively (a terminal or a Jupyter notebook). In
@@ -169,15 +185,23 @@ access to full-texts of some manuscripts (particularly when downloading directly
 ## Generate JSON document structures for a corpus.
 Once you have downloaded your full-text manuscripts, you can begin document conversion by generating a JSON document
 structure file for each manuscript. PDF files are converted with [MinerU](https://github.com/opendatalab/mineru) 4
-(layout analysis, OCR, formula and table recognition). For XML files, a built-in parser is used. To generate the JSON document structure files for all publications in 
-the active corpus, run the following code:
+(layout analysis, OCR, formula and table recognition), which needs the `all` extra. Elsevier and PMC BioC XML files
+are parsed by built-in parsers and need no extra or GPU. To generate the JSON document structure files for all
+publications in the active corpus, run the following code:
 
 ```python
 import biomarkit
-biomarkit.load_corpus("my_new_corpus")
-publications = biomarkit.download_corpus()
-publications = biomarkit.transform_text(publications, mineru_tier="standard", generate_report=True)
+
+if __name__ == "__main__":
+    biomarkit.load_corpus("my_new_corpus")
+    publications = biomarkit.download_corpus()
+    publications = biomarkit.transform_text(publications, mineru_tier="standard", generate_report=True)
 ```
+
+XMLs are parsed in parallel worker processes (`xml_workers`, default: all CPU cores but one; `1` parses
+sequentially). On Windows and macOS these workers re-import your script, so call `transform_text()` under
+`if __name__ == "__main__":` as above. `mineru_batch_size` sets how many PDFs each MinerU worker process converts
+(default: all of them in one process); each finished batch is cached before the next starts.
 
 This begins the process of generating the intermediate JSON structure files. Depending on the size of your corpus, 
 this may take a long time. All outputs from this function are stored in the `/intermediates` folder. This includes all
@@ -238,6 +262,7 @@ reference list is replaced with a <references_removed> tag. The "References" hea
 * `keep_page_furniture` - If True, page headers, footers, page numbers, page footnotes, margin text and tables of contents
 are rendered as plain text (for PMC BioC XML: footnotes and published peer-review history). If False (default), they
 are removed.
+* `max_workers` - Number of publications standardised concurrently (default 4; `1` for sequential).
 
 ### Removing paper boilerplate with `normalise_imrad` flag.
 `normalise_imrad` - If set to True (default False), every heading is labelled as the start of the Introduction, Methods,
@@ -254,10 +279,10 @@ to perform both faster and more accurate OCR on PDF documents with [MinerU](http
 For more information see [here](https://github.com/opendatalab/mineru#local-deployment).
 
 To allow Python access to an onboard NVIDIA GPU, ensure that a CUDA-capable version of PyTorch is installed within your
-Python environment –
-for example:
+Python environment. The install commands [above](#installation-and-setup) do this. To swap a CPU-only build in an
+existing environment for the CUDA one:
 ```bash
-pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
+pip install --force-reinstall torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cu128
 ```
 
 To check torch and Python are are able to recognise and access an NVIDIA GPU:
@@ -284,7 +309,7 @@ still run locally.
 ## IMRaD heading classifier.
 Headings the regexes cannot place are labelled by a fine-tuned [Laya](https://huggingface.co/convaiinnovations/laya)
 classifier, [jackomak/biomarkit-imrad-laya](https://huggingface.co/jackomak/biomarkit-imrad-laya). Install it with
-the `imrad` extra (`pip install "biomarkit[imrad]"`). The weights (~0.8 GB) are downloaded from the Hugging Face Hub
+the `all` extra (`pip install "biomarkit[all]"`). The weights (~0.8 GB) are downloaded from the Hugging Face Hub
 the first time `standardise_text()` runs and are then read from the Hugging Face cache, so later runs work offline.
 It runs on a GPU when one is available and otherwise on CPU (about 0.5 s per heading).
 

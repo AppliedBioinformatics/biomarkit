@@ -1,6 +1,6 @@
 [project]
 name = "biomarkit"
-version = "1.1.0"
+version = "1.2.0"
 description = "Downloads full-text scientific publications from a Scopus query and converts them into standardised Markdown."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -19,12 +19,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["coverage>=7.11.0", "pytest>=8.4.2"]
-# Fine-tuned IMRaD heading classifier for standardise_text(normalise_imrad=True); without it only the regexes are used.
-imrad = ["laya==0.5.12", "torch==2.9.1"]
-# PDF conversion in transform_text(). Not needed for downloading, Elsevier XML conversion or standardisation.
-mineru = ["mineru[torch]>=4.0.12,<5", "torch==2.9.1", "torchvision==0.24.1"]
-# Everything: PDF conversion and the heading classifier.
-all = ["biomarkit[mineru,imrad]"]
+# PDF conversion in transform_text() (MinerU) and the IMRaD heading classifier for standardise_text(normalise_imrad=True).
+# Not needed for downloading, XML conversion or standardisation without the classifier (regexes only).
+all = ["mineru[torch]>=4.0.12,<5", "laya==0.5.12", "torch==2.9.1", "torchvision==0.24.1"]
 
 [project.scripts]
 biomarkit = "biomarkit.cli:main"

@@ -58,4 +58,4 @@ def test_load_returns_none_without_the_imrad_extra(caplog):
 
     with patch("builtins.__import__", side_effect=no_laya), caplog.at_level("WARNING"):
         assert hc.load_heading_classifier() is None
-    assert "biomarkit[imrad]" in caplog.text
+    assert "biomarkit[all]" in caplog.text

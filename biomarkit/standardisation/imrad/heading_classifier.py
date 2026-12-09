@@ -1,4 +1,4 @@
-"""Fine-tuned Laya classifier for the headings the Cleaner's regexes cannot place (biomarkit[imrad] extra)."""
+"""Fine-tuned Laya classifier for the headings the Cleaner's regexes cannot place (biomarkit[all] extra)."""
 import logging
 import threading
 from typing import Optional
@@ -58,12 +58,12 @@ class HeadingClassifier:
 
 def load_heading_classifier() -> Optional[HeadingClassifier]:
     """The classifier, downloading the weights from the Hugging Face Hub on first use; None (regex only) if the
-    imrad extra is not installed or the model cannot be loaded."""
+    all extra is not installed or the model cannot be loaded."""
     try:
         import laya
         import torch
     except ImportError:
-        logging.warning("IMRaD heading model unavailable: install it with pip install 'biomarkit[imrad]'. Headings "
+        logging.warning("IMRaD heading model unavailable: install it with pip install 'biomarkit[all]'. Headings "
                         "the regexes cannot place will be left as they are.")
         return None
     try:

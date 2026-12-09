@@ -4,32 +4,37 @@ A Python package for automated publisher-agnostic corpus download and structured
 for full-text scientific publications.
 
 > [!NOTE]
-> **New in 1.1**
-> - **Choose your corpus in code:** `biomarkit.load_corpus("my_corpus", scopus_file=...)` selects (and, if needed,
->   builds) the corpus for your script. No more editing `CORPUS_NAME` in `secrets.env`.
-> - **MinerU 4:** PDF conversion now uses MinerU 4, with quality tiers (`transform_text(mineru_tier="basic" | "standard" | "advanced")`)
->   and cleaner text, fewer ligature errors and better inline equations.
-> - **More papers downloaded:** papers with no publisher in the Scopus export are no longer skipped, and publishers are
->   inferred from the DOI prefix, so more papers reach the right publisher API. Frontiers and MDPI downloads also fail less often.
+> **New in 1.2**
+> - **Light install:** `pip install biomarkit` no longer pulls in PyTorch or MinerU. Install `biomarkit[all]` for PDF
+>   conversion and the IMRaD heading classifier.
+> - **Start from a DOI list:** `download_dois("dois.txt")` downloads papers without a Scopus export, with metadata from Crossref.
+> - **PMC BioC XML:** open-access papers in PubMed Central are downloaded as BioC XML and converted directly, with no MinerU or GPU needed.
+> - **Fine-tuned IMRaD heading classifier** replaces the Ollama LLM for `normalise_imrad` (now off by default); no LLM server needed.
+> - **More control over the Markdown:** `keep_page_furniture`, and separate `keep_inline_latex` / `keep_display_latex`.
+>   `keep_references=False` now removes only the reference list, never text after it.
+> - **Command line:** `biomarkit <corpus> [options]` runs the whole pipeline; XML parsing and standardisation run in parallel.
 >
-> Upgrading from 1.0? 1.1 includes breaking changes. See the [migration guide](https://github.com/AppliedBioinformatics/biomarkit/blob/main/MIGRATE.md).
+> Upgrading from 1.1 or 1.0? Both include breaking changes. See the [migration guide](https://github.com/AppliedBioinformatics/biomarkit/blob/main/MIGRATE.md).
 
 ---
 
 ## Overview
-### Full-text manuscript download from major publishers with `download_corpus()`.
-Attempt download of full-text PDFs and XML files for all publications listed in a Scopus query CSV file by DOI.
-Download is attempted first via open-access routes including arXiv, bioRxiv and Unpaywall. On failure, download is 
-attempted using specific publisher APIs including Elsevier, Wiley, Springer, MDPI, Frontiers.
+### Full-text manuscript download from major publishers with `download_corpus()` or `download_dois()`.
+Attempt download of full-text PDFs and XML files for all publications listed in a Scopus query CSV file
+(`download_corpus()`), or for a plain list of DOIs with metadata fetched from Crossref (`download_dois()`).
+Download is attempted first via open-access routes (PMC BioC XML, arXiv, bioRxiv, ChemRxiv and Unpaywall). On
+failure, download is attempted using publisher APIs: Elsevier, Wiley, Springer (incl. Nature and BMC), MDPI,
+Frontiers, Taylor & Francis, Copernicus and the American Phytopathological Society.
 
 **API keys are required for publishers that do not support fully automated text-mining**
 
 ### Derive JSON manuscript structures from PDF and XML files with `transform_text()`.
-Converts downloaded PDFs and XML files into a single, structured JSON format. XMLs are parsed directly, and PDFs are
-converted locally with [MinerU](https://github.com/opendatalab/mineru) 4. Choose a MinerU quality tier with
-`mineru_tier`: `"basic"` (small models only, fine on CPU), `"standard"` (default; adds the MinerU vision-language model
-for complex layouts, best on a GPU) or `"advanced"` (more VLM compute for hard documents). Captures other outputs
-including raw texts and figures.
+Converts downloaded PDFs and XML files into a single, structured JSON format. Elsevier and PMC BioC XMLs are parsed
+directly, and PDFs are converted locally with [MinerU](https://github.com/opendatalab/mineru) 4. Choose a MinerU
+quality tier with `mineru_tier`: `"basic"` (small models only, fine on CPU), `"standard"` (default; adds the MinerU
+vision-language model for complex layouts, best on a GPU) or `"advanced"` (more VLM compute for hard documents).
+Extracted figures are kept next to each JSON file; pass `cleanup_intermediates=False` to keep all other MinerU output
+as well.
 
 
 ### Convert all manuscripts to a customisable Markdown format with `standardise_text()`.
@@ -87,6 +92,19 @@ for pub in publications:
 `load_corpus()` itself returns the `Publication` objects for every manuscript already downloaded, so you can get them
 back without triggering a new download run.
 
+### Starting from a DOI list instead of a Scopus export:
+
+```python
+import biomarkit
+
+biomarkit.load_corpus("my_doi_corpus", build=True)
+publications = biomarkit.download_dois("dois.txt")  # one DOI per line, or a Python list of DOIs
+```
+
+Title, year, publisher and abstract come from Crossref; DOIs Crossref can't resolve (e.g. arXiv/DataCite DOIs) are
+logged and skipped. A DOI corpus has no `scopus.csv`, so re-run `download_dois()` with the same list (it resumes from
+the cache) rather than relying on `load_corpus()`'s return value.
+
 ---
 ## Configuration
 
@@ -124,7 +142,7 @@ All inputs and outputs for a Scopus query live in one corpus folder: `corpora/<c
 ```
 corpora/
 └── <corpus_name>/
-    ├── scopus.csv       # Scopus query export (input)
+    ├── scopus.csv       # Scopus query export (input; absent for a DOI-list corpus)
     ├── manuscripts/     # Downloaded full-text PDFs/XMLs — output of `download_corpus()`
     ├── intermediates/   # MinerU output files and JSON structures — output of `transform_text()`
     ├── results/         # Final standardised Markdown files — output of `standardise_text()`
@@ -137,25 +155,29 @@ Everything is created automatically. Create a new corpus with `load_corpus("my_c
 ---
 
 ## Dependencies
-- Python 3.12–3.13:
-- Optional: A CUDA-capable GPU (big speedup for PDF conversion via MinerU) + `torch` (CUDA 12.8)
-- Optional: the `imrad` extra, a fine-tuned heading classifier ([jackomak/biomarkit-imrad-laya](https://huggingface.co/jackomak/biomarkit-imrad-laya),
-~0.8 GB, downloaded from the Hugging Face Hub on first use) for headings the section regexes cannot place. Without
-it, `normalise_imrad` uses the regexes only and leaves other headings as they are.
-
+- Python 3.12 (3.13 is not supported yet).
+- Optional: A CUDA-capable GPU (big speedup for PDF conversion via MinerU) + `torch` 2.9.1 (CUDA 12.8)
 Core dependencies: `pandas`, `pydantic`, `requests`, `playwright`, `plotly`, `wiley-tdm`
 
-Optional `mineru` extra (needed to convert PDFs in `transform_text()`): `mineru[torch]` (4.x), `torch`, `torchvision`.
-Downloading, Elsevier XML conversion and standardisation work without it.
-
-Optional `imrad` extra (heading classifier for `standardise_text(normalise_imrad=True)`): `laya`, `torch`. Runs on
-CPU (about 0.5 s per heading) or GPU.
+Optional `all` extra: `mineru[torch]` (4.x), `laya`, `torch`, `torchvision`. It adds:
+- PDF conversion in `transform_text()`. Downloading, Elsevier/BioC XML conversion and standardisation work without it.
+- A fine-tuned heading classifier ([jackomak/biomarkit-imrad-laya](https://huggingface.co/jackomak/biomarkit-imrad-laya),
+~0.8 GB, downloaded from the Hugging Face Hub on first use) for headings the section regexes cannot place in
+`standardise_text(normalise_imrad=True)`. Runs on CPU (about 0.5 s per heading) or GPU. Without it,
+`normalise_imrad` uses the regexes only and leaves other headings as they are.
 
 MinerU downloads its models (~2–3 GB, into `~/.mineru/models`) automatically the first time `transform_text()` runs.
 To download them ahead of time, run `mineru-kit models download --tier standard`.
 
 ## Installation
-Install everything (PDF conversion and the IMRaD heading classifier) with [uv](https://github.com/astral-sh/uv):
+Install into a Python 3.12 environment. Pick the extras you need:
+
+| Install | Includes | Use for |
+|---|---|---|
+| `biomarkit` | Core only, no PyTorch | Downloading, Elsevier/BioC XML conversion, standardisation (regex-only `normalise_imrad`) |
+| `biomarkit[all]` | MinerU 4, `laya`, `torch`, `torchvision` | The full pipeline: PDF conversion and the IMRaD heading classifier |
+
+With [uv](https://github.com/astral-sh/uv) (recommended):
 
 ```bash
 uv pip install "biomarkit[all]"
@@ -166,17 +188,23 @@ Or with pip:
 pip install "biomarkit[all]"
 ```
 
-`pip install biomarkit` on its own is a light install without PyTorch, for downloading papers, converting Elsevier
-and BioC XML and standardising without the heading classifier. The two parts of `[all]` can also be installed
-separately: `[mineru]` (PDF conversion) and `[imrad]` (heading classifier). On Windows, pip installs CPU-only
-PyTorch unless you add `--extra-index-url https://download.pytorch.org/whl/cu128`; uv picks the CUDA build
-automatically. From a source checkout, use `uv sync --extra all --extra dev`.
+**GPU (CUDA 12.8) builds of PyTorch.** On Linux the default PyPI `torch` wheel already includes CUDA. On Windows,
+PyPI only has CPU wheels, so point the installer at the PyTorch index:
+
+```bash
+uv pip install "biomarkit[all]" --torch-backend=cu128
+pip install "biomarkit[all]" --extra-index-url https://download.pytorch.org/whl/cu128
+```
+
+**From a source checkout**, `uv sync --extra all --extra dev` installs everything plus the test tools, and picks the
+CUDA build on Windows automatically (configured in `pyproject.toml`).
 
 ### Command line
 The whole pipeline can also be run from a terminal:
 
 ```bash
 biomarkit my_corpus --scopus-file scopus.csv --build --report
+biomarkit my_doi_corpus --dois-file dois.txt --build
 ```
 
 Run `biomarkit --help` for all options (skip stages, MinerU tier, what to keep in the Markdown, worker counts).

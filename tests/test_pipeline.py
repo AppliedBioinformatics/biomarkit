@@ -391,7 +391,7 @@ def test_transform_text_routes_bioc_and_elsevier_xmls(tmp_path):
          patch("biomarkit.text_transformation.utils.generics.finalise_transformation", side_effect=lambda p: p), \
          patch("biomarkit.text_transformation.converters.elsevier2json.ElsevierXmlTransformer") as mock_els, \
          patch("biomarkit.text_transformation.converters.bioc2json.BioCXmlTransformer") as mock_bioc, \
-         patch("biomarkit.text_transformation.converters.mineru_pdf_to_md.MinerUPdfTransformer"):
+         patch("biomarkit.text_transformation.converters.mineru_pdf_to_md.MinerUPdfTransformer") as mock_mineru:
         from biomarkit.text_transformation.controller.controller import Controller
         Controller.needs_transformation = [bioc, elsevier]
         Controller.needs_processing, Controller.completed = [], []
@@ -402,6 +402,7 @@ def test_transform_text_routes_bioc_and_elsevier_xmls(tmp_path):
 
     assert mock_bioc.call_args.kwargs["publication_list"] == [bioc]
     assert mock_els.call_args.kwargs["publication_list"] == [elsevier]
+    assert mock_mineru.call_args.kwargs["cleanup"] is False
 
 
 # ---------------------------------------------------------------------------

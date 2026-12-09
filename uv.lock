@@ -95,7 +95,7 @@ wheels = [
 
 [[package]]
 name = "biomarkit"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "pandas" },
@@ -120,23 +120,12 @@ dev = [
     { name = "coverage" },
     { name = "pytest" },
 ]
-imrad = [
-    { name = "laya" },
-    { name = "torch" },
-]
-mineru = [
-    { name = "mineru", extra = ["torch"] },
-    { name = "torch" },
-    { name = "torchvision", version = "0.24.1", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux'" },
-    { name = "torchvision", version = "0.24.1+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "platform_machine != 'aarch64' or platform_python_implementation != 'CPython' or sys_platform != 'linux'" },
-]
 
 [package.metadata]
 requires-dist = [
-    { name = "biomarkit", extras = ["mineru", "imrad"], marker = "extra == 'all'" },
     { name = "coverage", marker = "extra == 'dev'", specifier = ">=7.11.0" },
-    { name = "laya", marker = "extra == 'imrad'", specifier = "==0.5.12" },
-    { name = "mineru", extras = ["torch"], marker = "extra == 'mineru'", specifier = ">=4.0.12,<5" },
+    { name = "laya", marker = "extra == 'all'", specifier = "==0.5.12" },
+    { name = "mineru", extras = ["torch"], marker = "extra == 'all'", specifier = ">=4.0.12,<5" },
     { name = "pandas", specifier = ">=2.3.3" },
     { name = "playwright", specifier = ">=1.56.0" },
     { name = "plotly", specifier = ">=6.5.0" },
@@ -144,13 +133,12 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.4.2" },
     { name = "python-dotenv", specifier = ">=1.0.0" },
     { name = "requests", specifier = ">=2.32.5" },
-    { name = "torch", marker = "extra == 'imrad'", specifier = "==2.9.1", index = "https://download.pytorch.org/whl/cu128" },
-    { name = "torch", marker = "extra == 'mineru'", specifier = "==2.9.1", index = "https://download.pytorch.org/whl/cu128" },
-    { name = "torchvision", marker = "extra == 'mineru'", specifier = "==0.24.1", index = "https://download.pytorch.org/whl/cu128" },
+    { name = "torch", marker = "extra == 'all'", specifier = "==2.9.1", index = "https://download.pytorch.org/whl/cu128" },
+    { name = "torchvision", marker = "extra == 'all'", specifier = "==0.24.1", index = "https://download.pytorch.org/whl/cu128" },
     { name = "tqdm", specifier = ">=4.67.0" },
     { name = "wiley-tdm", specifier = ">=1.0.0" },
 ]
-provides-extras = ["dev", "imrad", "mineru", "all"]
+provides-extras = ["dev", "all"]
 
 [[package]]
 name = "brotli"

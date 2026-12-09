@@ -100,12 +100,12 @@ def check_mineru() -> str:
         installed = None
     # version() returns None (rather than raising) when the package's metadata is incomplete.
     if not installed:
-        raise ImportError("MinerU is not installed. Install it with: uv sync --extra mineru  (or: pip install \"biomarkit[mineru]\")")
+        raise ImportError("MinerU is not installed. Install it with: uv sync --extra all  (or: pip install \"biomarkit[all]\")")
 
     if int(installed.split(".")[0]) < MINERU_MIN_MAJOR_VERSION:
         raise ImportError(
             f"MinerU {installed} is installed, but biomarkit requires MinerU {MINERU_MIN_MAJOR_VERSION} or newer. "
-            f"Upgrade with: uv sync --extra mineru  (or: pip install -U \"biomarkit[mineru]\")"
+            f"Upgrade with: uv sync --extra all  (or: pip install -U \"biomarkit[all]\")"
         )
     logging.info(f"MinerU {installed} found.")
     return installed

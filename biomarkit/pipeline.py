@@ -291,9 +291,9 @@ def transform_text(
         PDFs in a single call. Set a positive integer to process in sequential
         chunks — each completed chunk is cached before the next begins.
     cleanup_intermediates : bool, default True
-        When True, non-essential MinerU output files (debug PDFs, raw markdown,
-        model metadata, extracted images) are deleted from the intermediates folder
-        after conversion, keeping only the *_content_list_v2.json files.
+        When True, MinerU's other output files (raw model output, middle JSON, debug PDFs,
+        raw markdown) are deleted as each PDF is converted, keeping only the
+        *_content_list_v2.json and the images/ folder it links to.
         Set to False to preserve all MinerU output for debugging.
     xml_workers : int | None, default None
         Number of processes used to parse XMLs (Elsevier and BioC). None uses all CPU cores but one; 1 parses sequentially.
@@ -337,6 +337,7 @@ def transform_text(
         publication_list=pdfs_to_process,
         mineru_tier=mineru_tier,
         batch_size=mineru_batch_size,
+        cleanup=cleanup_intermediates,
     ).transform_all()
 
     # Build report if required.
@@ -373,7 +374,7 @@ def standardise_text(
     Publications without a content_json_filepath are skipped.
 
     IMRAD normalisation uses a fine-tuned heading classifier from the
-    biomarkit[imrad] extra, downloaded from the Hugging Face Hub on first use
+    biomarkit[all] extra, downloaded from the Hugging Face Hub on first use
     (~0.8 GB). Without it, only the section regexes are used.
 
     Parameters

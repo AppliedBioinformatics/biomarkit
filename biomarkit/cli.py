@@ -18,13 +18,13 @@ def main(argv=None):
         p.add_argument(f"--skip-{stage}", action="store_true", help=f"Skip the {stage} stage.")
     p.add_argument("--mineru-tier", choices=MINERU_TIER_CHOICES, default="standard")
     p.add_argument("--mineru-batch-size", type=int, help="PDFs per MinerU worker process (default: all at once).")
-    p.add_argument("--xml-workers", type=int, help="Processes for Elsevier XML parsing (default: CPU cores - 1).")
+    p.add_argument("--xml-workers", type=int, help="Processes for XML parsing (default: CPU cores - 1).")
     for kind in ("figures", "tables", "display-latex", "references", "page-furniture"):
         p.add_argument(f"--keep-{kind}", action="store_true",
                        help=f"Keep {kind.replace('-', ' ')} in the final Markdown.")
     p.add_argument("--no-inline-latex", action="store_true", help="Replace inline LaTeX with a placeholder.")
     p.add_argument("--imrad", action="store_true",
-                   help="Normalise headings to IMRAD (install the imrad extra for headings the regexes cannot place).")
+                   help="Normalise headings to IMRAD (install biomarkit[all] for headings the regexes cannot place).")
     p.add_argument("--max-workers", type=int, default=4, help="Publications standardised concurrently.")
     p.add_argument("--report", action="store_true", help="Write HTML reports for the download and transform stages.")
     p.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])

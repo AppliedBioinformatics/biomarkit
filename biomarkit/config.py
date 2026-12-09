@@ -82,7 +82,7 @@ USER_EMAIL = getenv("USER_EMAIL")
 WILEY_TDM_TOKEN = getenv("WILEY_TDM_TOKEN")
 ELSEVIER_API_KEY = getenv("ELSEVIER_API_KEY")
 
-# IMRaD heading classifier (biomarkit[imrad] extra): fine-tuned Laya weights on the Hugging Face Hub, downloaded to the
+# IMRaD heading classifier (biomarkit[all] extra): fine-tuned Laya weights on the Hugging Face Hub, downloaded to the
 # Hugging Face cache on first use. The revision pins the exact weights; override both to use another checkpoint.
 IMRAD_MODEL = getenv("IMRAD_MODEL", "jackomak/biomarkit-imrad-laya")
 IMRAD_MODEL_REVISION = getenv("IMRAD_MODEL_REVISION", "c89b4c97668febb504388f19bee6d7bd4a9c64e8")
