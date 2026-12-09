@@ -80,13 +80,12 @@ TMP_DIR = BASE_DIR / "tmp"
 # Client Parameters.
 USER_EMAIL = getenv("USER_EMAIL")
 WILEY_TDM_TOKEN = getenv("WILEY_TDM_TOKEN")
-SPRINGER_API_KEY = getenv("SPRINGER_API_KEY")
 ELSEVIER_API_KEY = getenv("ELSEVIER_API_KEY")
 
-# LLM Settings - fallback section classifier, served by a local Ollama instance by default.
-# Any OpenAI-compatible endpoint can be substituted via secrets.env.
-LLM_BASE_URL = getenv("LLM_BASE_URL", "http://localhost:11434/v1")
-LLM_MODEL_NAME = getenv("LLM_MODEL_NAME", "gemma3:12b")
+# IMRaD heading classifier (biomarkit[all] extra): fine-tuned Laya weights on the Hugging Face Hub, downloaded to the
+# Hugging Face cache on first use. The revision pins the exact weights; override both to use another checkpoint.
+IMRAD_MODEL = getenv("IMRAD_MODEL", "jackomak/biomarkit-imrad-laya")
+IMRAD_MODEL_REVISION = getenv("IMRAD_MODEL_REVISION", "c89b4c97668febb504388f19bee6d7bd4a9c64e8")
 
 # MinerU parsing tiers accepted by transform_text(mineru_tier=...). "basic" uses small models only;
 # "standard" and "advanced" also run the MinerU VLM.
@@ -122,7 +121,7 @@ API_KEY_TO_NAME = {
     "opensource": "",
     "unpaywall": "",
     "wiley": WILEY_TDM_TOKEN,
-    "springer": SPRINGER_API_KEY,
+    "springer": "",
     "elsevier": ELSEVIER_API_KEY,
     "mdpi": "",
     "frontiers": "",

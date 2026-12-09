@@ -3,15 +3,27 @@
 from pathlib import Path
 
 from biomarkit.standardisation.content_list.schema import (
+    AlgorithmBlock,
     ChartBlock,
+    CodeBlock,
     ContentBlock,
+    EquationInterlineBlock,
     ImageBlock,
+    IndexBlock,
     InlineEquation,
     ListBlock,
+    PageAsideTextBlock,
+    PageFooterBlock,
+    PageFootnoteBlock,
+    PageHeaderBlock,
+    PageNumberBlock,
     ParagraphBlock,
     TableBlock,
     TitleBlock,
 )
+
+# Page furniture kept with keep_page_furniture=True is rendered as plain text.
+_PAGE_BLOCKS = (PageHeaderBlock, PageFooterBlock, PageFootnoteBlock, PageNumberBlock, PageAsideTextBlock)
 
 _LEVEL_TO_HASHES = {1: "#", 2: "##", 3: "###", 4: "####"}
 
@@ -42,7 +54,15 @@ def _render_table(block: TableBlock) -> str:
         parts.append(f"**{caption}**")
     if block.content.html:
         parts.append(block.content.html)
+    footnote = _render_spans(block.content.table_footnote)
+    if footnote.strip():
+        parts.append(footnote)
     return "\n\n".join(parts) if parts else ""
+
+
+def _render_equation(block: EquationInterlineBlock) -> str:
+    math = block.content.math_content.strip()
+    return f"$$\n{math}\n$$" if math else ""
 
 
 def _resolve_image_path(raw: str, images_dir: Path | None) -> str:
@@ -57,9 +77,13 @@ def _render_image(block: ImageBlock, images_dir: Path | None) -> str:
     caption = _render_spans(block.content.image_caption)
     raw = block.content.image_source.path if block.content.image_source else ""
     path = _resolve_image_path(raw, images_dir)
-    parts = [f"![{caption}]({path})"]
+    # XML figures have no image file, so only the caption is rendered.
+    parts = [f"![{caption}]({path})"] if path else []
     if caption:
         parts.append(f"*{caption}*")
+    footnote = _render_spans(block.content.image_footnote)
+    if footnote.strip():
+        parts.append(footnote)
     return "\n\n".join(parts)
 
 
@@ -67,13 +91,37 @@ def _render_chart(block: ChartBlock, images_dir: Path | None) -> str:
     caption = _render_spans(block.content.chart_caption)
     raw = block.content.image_source.path if block.content.image_source else ""
     path = _resolve_image_path(raw, images_dir)
-    parts = [f"![{caption}]({path})"]
+    parts = [f"![{caption}]({path})"] if path else []
     if caption:
         parts.append(f"*{caption}*")
+    footnote = _render_spans(block.content.chart_footnote)
+    if footnote.strip():
+        parts.append(footnote)
     return "\n\n".join(parts)
 
 
-def _render_list(block: ListBlock) -> str:
+def _render_fenced(caption, body: str, footnote, language: str = "") -> str:
+    parts = []
+    if caption := _render_spans(caption):
+        parts.append(f"**{caption}**")
+    if body.strip():
+        parts.append(f"```{language}\n{body.strip(chr(10))}\n```")
+    if (footnote := _render_spans(footnote)).strip():
+        parts.append(footnote)
+    return "\n\n".join(parts)
+
+
+def _render_code(block: CodeBlock) -> str:
+    c = block.content
+    return _render_fenced(c.code_caption, _render_spans(c.code_content), c.code_footnote, c.code_language)
+
+
+def _render_algorithm(block: AlgorithmBlock) -> str:
+    c = block.content
+    return _render_fenced(c.algorithm_caption, _render_spans(c.algorithm_content), c.algorithm_footnote)
+
+
+def _render_list(block: ListBlock | IndexBlock) -> str:
     lines = []
     ordered = block.content.attribute == "ordered"
     for i, item in enumerate(block.content.list_items, start=1):
@@ -108,11 +156,29 @@ def render(blocks: list[ContentBlock], images_dir: Path | None = None) -> str:
             text = _render_table(block)
             if text:
                 parts.append(text)
+        elif isinstance(block, EquationInterlineBlock):
+            text = _render_equation(block)
+            if text:
+                parts.append(text)
         elif isinstance(block, ImageBlock):
-            parts.append(_render_image(block, images_dir))
+            text = _render_image(block, images_dir)
+            if text:
+                parts.append(text)
         elif isinstance(block, ChartBlock):
-            parts.append(_render_chart(block, images_dir))
-        elif isinstance(block, ListBlock):
+            text = _render_chart(block, images_dir)
+            if text:
+                parts.append(text)
+        elif isinstance(block, (ListBlock, IndexBlock)):
             parts.append(_render_list(block))
+        elif isinstance(block, CodeBlock):
+            if text := _render_code(block):
+                parts.append(text)
+        elif isinstance(block, AlgorithmBlock):
+            if text := _render_algorithm(block):
+                parts.append(text)
+        elif isinstance(block, _PAGE_BLOCKS):
+            text = _render_spans(getattr(block.content, f"{block.type}_content"))
+            if text.strip():
+                parts.append(text)
 
     return "\n\n".join(parts)

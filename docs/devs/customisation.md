@@ -112,13 +112,14 @@ Add the new client to the router map in `biomarkit/text_download/apis/map.py`:
 
 ```python
 # biomarkit/text_download/apis/map.py
-from biomarkit.text_download.apis.clients.my_publisher import MyPublisherClient
-
-api_clients = {
+_CLIENT_PATHS = {
     ...
-    "my_publisher": MyPublisherClient,
+    "my_publisher": ("biomarkit.text_download.apis.clients.my_publisher", "MyPublisherClient"),
 }
 ```
+
+Clients are imported lazily the first time `api_clients` is accessed, so give the module path and class name
+rather than importing the class.
 
 ### Step 4 — Map publisher name variants
 
@@ -134,4 +135,19 @@ publisher_map = {
     ],
 }
 ```
-For more information on mapping publisher values to thier respective API's see [here](customisation.md#mapping-publisher-column-value-variations-to-specific-apis)
+For more information on mapping publisher values to their respective APIs see
+[here](customisation.md#mapping-scopus-export-publisher-column-variations-to-existing-apis).
+
+### Step 5 — Map DOI prefixes
+
+Add the publisher's DOI prefix(es) to `doi_prefix_map` in `biomarkit/text_download/filter/doi_prefix_map.py`, under
+the same key. Papers whose Scopus or Crossref publisher is missing or unrecognised are routed by DOI prefix:
+
+```python
+doi_prefix_map = {
+    ...
+    "my_publisher": ["10.12345"],
+}
+```
+
+Finally, add any API key variable to `secrets.env.example`.

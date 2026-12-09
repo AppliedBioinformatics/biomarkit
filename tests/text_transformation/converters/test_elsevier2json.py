@@ -7,18 +7,16 @@ from biomarkit.text_transformation.converters.elsevier2json import (
     clean_text,
     get_element_text,
     extract_title,
-    extract_authors,
     extract_abstract,
-    extract_keywords,
-    parse_figure,
-    parse_table,
-    parse_body_sections,
     extract_references,
     _parse_mathml,
     _spans,
     _para_block,
     _title_block,
     _table_block,
+    _figure_block,
+    _extract_formula,
+    _enhance_text_formulas,
     parse_elsevier_xml_to_blocks,
 )
 
@@ -136,23 +134,6 @@ def test_extract_title_missing_returns_empty():
 
 
 # ---------------------------------------------------------------------------
-# extract_authors
-# ---------------------------------------------------------------------------
-
-def test_extract_authors_single():
-    root = _root(_article_xml(author_given="Jane", author_surname="Smith"))
-    authors = extract_authors(root)
-    assert len(authors) == 1
-    assert "Smith" in authors[0]
-    assert "Jane" in authors[0]
-
-
-def test_extract_authors_no_authors_returns_empty():
-    root = _root(_MINIMAL_XML)
-    assert extract_authors(root) == []
-
-
-# ---------------------------------------------------------------------------
 # extract_abstract
 # ---------------------------------------------------------------------------
 
@@ -164,100 +145,6 @@ def test_extract_abstract_text():
 def test_extract_abstract_missing_returns_empty():
     root = _root(_MINIMAL_XML)
     assert extract_abstract(root) == ""
-
-
-# ---------------------------------------------------------------------------
-# extract_keywords
-# ---------------------------------------------------------------------------
-
-def test_extract_keywords():
-    root = _root(_article_xml(keywords=["biomarker", "machine learning"]))
-    kws = extract_keywords(root)
-    assert "biomarker" in kws
-    assert "machine learning" in kws
-
-
-def test_extract_keywords_none_returns_empty():
-    root = _root(_MINIMAL_XML)
-    assert extract_keywords(root) == []
-
-
-# ---------------------------------------------------------------------------
-# parse_figure
-# ---------------------------------------------------------------------------
-
-def test_parse_figure_label_and_caption():
-    xml = (
-        f'<ce:figure xmlns:ce="{CE}">'
-        f'<ce:label xmlns:ce="{CE}">Fig. 1</ce:label>'
-        f'<ce:caption xmlns:ce="{CE}">'
-        f'<ce:simple-para xmlns:ce="{CE}">A caption.</ce:simple-para>'
-        f'</ce:caption>'
-        f'</ce:figure>'
-    )
-    result = parse_figure(ET.fromstring(xml))
-    assert "Fig. 1" in result
-    assert "A caption." in result
-
-
-def test_parse_figure_label_only():
-    xml = f'<ce:figure xmlns:ce="{CE}"><ce:label xmlns:ce="{CE}">Fig. 2</ce:label></ce:figure>'
-    assert parse_figure(ET.fromstring(xml)) == "[Fig. 2]"
-
-
-def test_parse_figure_empty_returns_empty():
-    xml = f'<ce:figure xmlns:ce="{CE}"/>'
-    assert parse_figure(ET.fromstring(xml)) == ""
-
-
-# ---------------------------------------------------------------------------
-# parse_table
-# ---------------------------------------------------------------------------
-
-def test_parse_table_label_and_caption():
-    xml = (
-        f'<ce:table xmlns:ce="{CE}">'
-        f'<ce:label xmlns:ce="{CE}">Table 1</ce:label>'
-        f'<ce:caption xmlns:ce="{CE}">'
-        f'<ce:simple-para xmlns:ce="{CE}">Summary of results.</ce:simple-para>'
-        f'</ce:caption>'
-        f'</ce:table>'
-    )
-    result = parse_table(ET.fromstring(xml))
-    assert "Table 1" in result
-    assert "Summary of results." in result
-
-
-def test_parse_table_with_rows():
-    xml = (
-        f'<ce:table xmlns:ce="{CE}">'
-        f'<ce:label xmlns:ce="{CE}">Table 2</ce:label>'
-        f'<tgroup>'
-        f'<thead><row><entry>Col A</entry><entry>Col B</entry></row></thead>'
-        f'<tbody>'
-        f'<row><entry>1</entry><entry>2</entry></row>'
-        f'<row><entry>3</entry><entry>4</entry></row>'
-        f'</tbody>'
-        f'</tgroup>'
-        f'</ce:table>'
-    )
-    result = parse_table(ET.fromstring(xml))
-    assert "Col A" in result
-    assert "Col B" in result
-    assert "| 1 | 2 |" in result
-
-
-def test_parse_table_pipe_escaped_in_cells():
-    xml = (
-        f'<ce:table xmlns:ce="{CE}">'
-        f'<tgroup>'
-        f'<thead><row><entry>H1</entry></row></thead>'
-        f'<tbody><row><entry>a|b</entry></row></tbody>'
-        f'</tgroup>'
-        f'</ce:table>'
-    )
-    result = parse_table(ET.fromstring(xml))
-    assert r"a\|b" in result
 
 
 # ---------------------------------------------------------------------------
@@ -290,51 +177,6 @@ def test_parse_mathml_greek_symbol_converted():
 
 
 # ---------------------------------------------------------------------------
-# parse_body_sections
-# ---------------------------------------------------------------------------
-
-def test_parse_body_sections_extracts_heading_and_para():
-    xml = (
-        f'<root xmlns:ce="{CE}">'
-        f'<ce:sections>'
-        f'<ce:section>'
-        f'<ce:section-title>Introduction</ce:section-title>'
-        f'<ce:para>First paragraph.</ce:para>'
-        f'</ce:section>'
-        f'</ce:sections>'
-        f'</root>'
-    )
-    result = parse_body_sections(ET.fromstring(xml))
-    assert "Introduction" in result
-    assert "First paragraph." in result
-
-
-def test_parse_body_sections_empty_when_no_sections():
-    xml = f'<root xmlns:ce="{CE}"/>'
-    assert parse_body_sections(ET.fromstring(xml)) == ""
-
-
-def test_parse_body_sections_nested_subsection():
-    xml = (
-        f'<root xmlns:ce="{CE}">'
-        f'<ce:sections>'
-        f'<ce:section>'
-        f'<ce:section-title>Methods</ce:section-title>'
-        f'<ce:section>'
-        f'<ce:section-title>Data collection</ce:section-title>'
-        f'<ce:para>We collected data.</ce:para>'
-        f'</ce:section>'
-        f'</ce:section>'
-        f'</ce:sections>'
-        f'</root>'
-    )
-    result = parse_body_sections(ET.fromstring(xml))
-    assert "Methods" in result
-    assert "Data collection" in result
-    assert "We collected data." in result
-
-
-# ---------------------------------------------------------------------------
 # extract_references
 # ---------------------------------------------------------------------------
 
@@ -356,6 +198,20 @@ def test_extract_references_source_text():
 def test_extract_references_empty_when_none():
     xml = f'<root xmlns:ce="{CE}"/>'
     assert extract_references(ET.fromstring(xml)) == []
+
+
+def test_parse_references_emitted_as_reference_list(tmp_path):
+    bib = (f'<ce:bib-reference xmlns:ce="{CE}"><ce:other-ref xmlns:ce="{CE}">'
+           f'<ce:source-text xmlns:ce="{CE}">Doe J. (2020). A paper. Nature.</ce:source-text>'
+           f'</ce:other-ref></ce:bib-reference>')
+    xml_path = tmp_path / "refs.xml"
+    xml_path.write_text(_article_xml().replace("</ja:head>", f"</ja:head>{bib}"), encoding="utf-8")
+    blocks = parse_elsevier_xml_to_blocks(str(xml_path))[0]
+
+    ref_lists = [b for b in blocks if b["type"] == "list" and b["content"]["list_type"] == "reference_list"]
+    assert len(ref_lists) == 1
+    assert "Doe J." in ref_lists[0]["content"]["list_items"][0]["item_content"][0]["content"]
+    assert not any(b["type"] == "paragraph" and "Doe J." in str(b) for b in blocks)
 
 
 # ---------------------------------------------------------------------------
@@ -492,6 +348,17 @@ def test_table_block_with_caption():
     assert any("A caption" in s["content"] for s in block["content"]["table_caption"])
 
 
+def test_table_block_joins_all_caption_paragraphs_with_label():
+    xml = (
+        f'<ce:table xmlns:ce="{CE}">'
+        f'<ce:label>Table 2</ce:label>'
+        f'<ce:caption><ce:simple-para>First part.</ce:simple-para><ce:simple-para>Second part.</ce:simple-para></ce:caption>'
+        f'</ce:table>'
+    )
+    caption = _table_block(ET.fromstring(xml))["content"]["table_caption"]
+    assert "".join(s["content"] for s in caption) == "Table 2: First part. Second part."
+
+
 def test_table_block_with_rows_generates_html():
     xml = (
         f'<ce:table xmlns:ce="{CE}">'
@@ -511,9 +378,88 @@ def test_table_block_with_rows_generates_html():
     assert "<th>A</th>" in block["content"]["html"]
 
 
+def test_table_block_extracts_footnotes_and_legend():
+    xml = (
+        f'<ce:table xmlns:ce="{CE}">'
+        f'<ce:caption><ce:simple-para>Cap</ce:simple-para></ce:caption>'
+        f'<ce:table-footnote><ce:label>a</ce:label><ce:note-para>Mean of three replicates.</ce:note-para></ce:table-footnote>'
+        f'<ce:legend><ce:simple-para>SD, standard deviation.</ce:simple-para></ce:legend>'
+        f'</ce:table>'
+    )
+    footnote = _table_block(ET.fromstring(xml))["content"]["table_footnote"]
+    text = "".join(s["content"] for s in footnote)
+    assert text == "a Mean of three replicates. SD, standard deviation."
+
+
+def test_table_block_without_footnotes_has_empty_footnote():
+    xml = f'<ce:table xmlns:ce="{CE}"><ce:caption><ce:simple-para>Cap</ce:simple-para></ce:caption></ce:table>'
+    assert _table_block(ET.fromstring(xml))["content"]["table_footnote"] == []
+
+
+# ---------------------------------------------------------------------------
+# _figure_block
+# ---------------------------------------------------------------------------
+
+def test_figure_block_returns_none_without_caption():
+    xml = f'<ce:figure xmlns:ce="{CE}"><ce:label>Fig. 1</ce:label><ce:link locator="gr1"/></ce:figure>'
+    assert _figure_block(ET.fromstring(xml)) is None
+
+
+def test_figure_block_joins_all_caption_paragraphs_with_label():
+    xml = (
+        f'<ce:figure xmlns:ce="{CE}">'
+        f'<ce:label>Fig. 1</ce:label>'
+        f'<ce:caption><ce:simple-para>First part.</ce:simple-para><ce:simple-para>Second part.</ce:simple-para></ce:caption>'
+        f'<ce:link locator="gr1"/>'
+        f'</ce:figure>'
+    )
+    block = _figure_block(ET.fromstring(xml))
+    assert block["type"] == "image"
+    assert block["content"]["image_source"] == {"path": ""}
+    assert "".join(s["content"] for s in block["content"]["image_caption"]) == "Fig. 1: First part. Second part."
+    assert block["content"]["image_footnote"] == []
+
+
+def test_figure_block_extracts_legend_as_footnote():
+    xml = (
+        f'<ce:figure xmlns:ce="{CE}">'
+        f'<ce:caption><ce:simple-para>Cap</ce:simple-para></ce:caption>'
+        f'<ce:legend><ce:simple-para>Scale bar, 10 µm.</ce:simple-para></ce:legend>'
+        f'</ce:figure>'
+    )
+    footnote = _figure_block(ET.fromstring(xml))["content"]["image_footnote"]
+    assert "".join(s["content"] for s in footnote) == "Scale bar, 10 µm."
+
+
 # ---------------------------------------------------------------------------
 # parse_elsevier_xml_to_blocks
 # ---------------------------------------------------------------------------
+
+def test_parse_elsevier_xml_to_blocks_includes_figures(tmp_path):
+    xml = (
+        f'<?xml version="1.0"?>'
+        f'<full-text-retrieval-response xmlns="{DEFAULT_NS}">'
+        f'<ja:article xmlns:ja="{JA}">'
+        f'<ja:head xmlns:ja="{JA}"><ce:title xmlns:ce="{CE}">T</ce:title></ja:head>'
+        f'<ja:body xmlns:ja="{JA}">'
+        f'<ce:sections xmlns:ce="{CE}">'
+        f'<ce:section><ce:section-title>Results</ce:section-title>'
+        f'<ce:figure><ce:caption><ce:simple-para>Inline legend.</ce:simple-para></ce:caption></ce:figure>'
+        f'</ce:section>'
+        f'</ce:sections>'
+        f'</ja:body>'
+        f'<ce:floats xmlns:ce="{CE}">'
+        f'<ce:figure><ce:caption><ce:simple-para>Float legend.</ce:simple-para></ce:caption></ce:figure>'
+        f'</ce:floats>'
+        f'</ja:article>'
+        f'</full-text-retrieval-response>'
+    )
+    xml_path = tmp_path / "figs.xml"
+    xml_path.write_text(xml, encoding="utf-8")
+    images = [b for b in parse_elsevier_xml_to_blocks(str(xml_path))[0] if b["type"] == "image"]
+    captions = ["".join(s["content"] for s in b["content"]["image_caption"]) for b in images]
+    assert captions == ["Inline legend.", "Float legend."]
+
 
 def test_parse_elsevier_xml_to_blocks_returns_single_page(tmp_path):
     xml_path = tmp_path / "article.xml"
@@ -562,3 +508,133 @@ def test_parse_elsevier_xml_to_blocks_body_sections(tmp_path):
     blocks = parse_elsevier_xml_to_blocks(str(xml_path))[0]
     assert any("Methods" in str(b) for b in blocks)
     assert any("We did things." in str(b) for b in blocks)
+
+
+# ---------------------------------------------------------------------------
+# HTML escaping and plain-text formulas
+# ---------------------------------------------------------------------------
+
+def test_table_block_escapes_html_in_cells():
+    xml = (
+        f'<ce:table xmlns:ce="{CE}">'
+        f'<tgroup><tbody><row><entry>a&lt;b &amp; c|d</entry></row></tbody></tgroup>'
+        f'</ce:table>'
+    )
+    html = _table_block(ET.fromstring(xml))["content"]["html"]
+    assert "<td>a&lt;b &amp; c|d</td>" in html
+    assert "\|" not in html
+
+
+def test_enhance_text_formulas_no_delimiters():
+    assert _enhance_text_formulas("beta = alpha / 2") == r"\beta = \alpha / 2"
+    assert _enhance_text_formulas("S = 1 - Σ p_i^2") == r"S = 1 - \Sigma p_{i}^2"
+
+
+def test_extract_formula_plain_text_single_wrap():
+    elem = ET.fromstring(f'<ce:formula xmlns:ce="{CE}">beta = alpha / 2</ce:formula>')
+    formula = _extract_formula(elem)
+    assert formula == r"$\beta = \alpha / 2$"
+    spans = _spans(f"Plain formula {formula} here.")
+    assert [s["type"] for s in spans].count("equation_inline") == 1
+
+
+def test_extract_formula_display_plain_text():
+    formula = _extract_formula(ET.fromstring(f'<ce:display xmlns:ce="{CE}">x = 1</ce:display>'))
+    assert formula.startswith("$$\n") and formula.endswith("\n$$")
+
+
+def test_extract_formula_empty_returns_empty():
+    assert _extract_formula(ET.fromstring(f'<ce:formula xmlns:ce="{CE}"/>')) == ""
+
+
+def test_display_formula_in_para_becomes_equation_block():
+    from biomarkit.text_transformation.converters.elsevier2json import _section_to_blocks
+    section = ET.fromstring(
+        f'<ce:section xmlns:ce="{CE}"><ce:para>The formula is as follows: '
+        f'<ce:display><ce:formula>x = 1</ce:formula></ce:display> Where x is the cost of $5.</ce:para></ce:section>'
+    )
+    blocks = _section_to_blocks(section)
+
+    assert [b["type"] for b in blocks] == ["paragraph", "equation_interline", "paragraph"]
+    assert blocks[1]["content"]["math_content"] == "x = 1"
+    assert blocks[0]["content"]["paragraph_content"] == [{"type": "text", "content": "The formula is as follows:"}]
+    assert blocks[2]["content"]["paragraph_content"][0]["content"].startswith("Where x")
+
+
+def test_display_formula_outside_paragraph_becomes_inline_maths():
+    from biomarkit.text_transformation.converters.elsevier2json import _parse_cals_row
+    row = ET.fromstring(f'<row xmlns:ce="{CE}"><entry><ce:display><ce:formula>y = 2</ce:formula></ce:display></entry></row>')
+    assert _parse_cals_row(row) == ["$y = 2$"]
+    spans = _spans(f"Caption {chr(0xE000)}z = 3{chr(0xE001)} end")
+    assert [s["type"] for s in spans] == ["text", "equation_inline", "text"]
+
+
+# ---------------------------------------------------------------------------
+# ElsevierXmlTransformer.transform_all (serial and process pool)
+# ---------------------------------------------------------------------------
+
+def _xml_pubs_with_cache(tmp_path, xml_texts):
+    """Writes one XML per entry, inserts a cache row for each, and returns (publications, db_path)."""
+    from biomarkit.text_download.database.database import create_database, insert_row
+    db = tmp_path / "cache.sqlite"
+    create_database(db)
+    pubs = []
+    for i, text in enumerate(xml_texts):
+        xml_path = tmp_path / f"elsevier_{i:010d}.xml"
+        xml_path.write_text(text, encoding="utf-8")
+        doi = f"10.1016/test.{i}"
+        insert_row(doi=doi, downloaded_from="elsevier", publication_filepath=str(xml_path), db_path=db)
+        pubs.append(Publication(doi=doi, title=f"T{i}", publisher="elsevier", year=2020,
+                                publication_filepath=xml_path, document_type="XML"))
+    return pubs, db
+
+
+def _make_transformer(pubs, db, tmp_path, max_workers):
+    converter = ElsevierXmlTransformer(publication_list=pubs, max_workers=max_workers)
+    converter.cache = db
+    converter.output_dir = tmp_path / "out"
+    return converter
+
+
+def test_transform_all_serial_when_max_workers_1(tmp_path):
+    from biomarkit.text_download.database.database import get_row_for_doi
+    pubs, db = _xml_pubs_with_cache(tmp_path, [_article_xml(title="T0"), _article_xml(title="T1")])
+    _make_transformer(pubs, db, tmp_path, max_workers=1).transform_all()
+
+    for pub in pubs:
+        assert pub.content_json_filepath is not None
+        assert get_row_for_doi(pub.doi, db)["content_json_filepath"] is not None
+
+
+def test_transform_all_parallel_two_workers(tmp_path):
+    from biomarkit.text_download.database.database import get_row_for_doi
+    pubs, db = _xml_pubs_with_cache(tmp_path, [_article_xml(title="Good A"), "<unclosed>", _article_xml(title="Good B")])
+    _make_transformer(pubs, db, tmp_path, max_workers=2).transform_all()
+
+    for pub, title in ((pubs[0], "Good A"), (pubs[2], "Good B")):
+        assert pub.content_json_filepath is not None
+        assert title in pub.content_json_filepath.read_text(encoding="utf-8")
+        assert get_row_for_doi(pub.doi, db)["content_json_filepath"] is not None
+
+    assert pubs[1].content_json_filepath is None
+    assert get_row_for_doi(pubs[1].doi, db)["content_json_filepath"] is None
+
+
+def test_transform_all_parallel_skips_already_converted(tmp_path):
+    pubs, db = _xml_pubs_with_cache(tmp_path, [_article_xml(title="Done"), _article_xml(title="Todo")])
+    existing = tmp_path / "existing.json"
+    existing.write_text("[[]]", encoding="utf-8")
+    pubs[0].content_json_filepath = existing
+
+    converter = _make_transformer(pubs, db, tmp_path, max_workers=2)
+    converter.transform_all()
+
+    assert pubs[0].content_json_filepath == existing
+    assert not converter._build_output_path(pubs[0]).exists()
+    assert pubs[1].content_json_filepath is not None
+
+
+def test_default_max_workers_min_one(monkeypatch):
+    import os
+    monkeypatch.setattr(os, "cpu_count", lambda: 1)
+    assert ElsevierXmlTransformer(publication_list=[]).max_workers == 1

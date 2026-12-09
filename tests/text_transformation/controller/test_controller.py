@@ -332,3 +332,27 @@ def test_prepare_publications_full_pipeline(tmp_path):
     assert len(controller.completed) == 0
     # Uncached publication must have been discarded.
     assert all(p.doi != "10.1037/int3" for p in controller.publications)
+
+def test_update_missing_cached_json_leaves_none(tmp_path, uncached_publications, caplog):
+    from biomarkit.text_transformation.controller.controller import Controller
+
+    from biomarkit.text_download.database.database import update_content_json_filepath
+
+    pub = uncached_publications[0]
+    pub_file = tmp_path / "pub.pdf"
+    pub_file.touch()
+
+    # Own database under tmp_path: the shared TMP_DB can't be unlinked reliably on Windows.
+    db = tmp_path / "cache.sqlite"
+    create_database(db)
+    insert_row(doi=pub.doi, downloaded_from="publisher", publication_filepath=str(pub_file), db_path=db)
+    update_content_json_filepath(pub.doi, str(tmp_path / "deleted.json"), db)
+
+    controller = Controller(publication_list=[pub])
+    controller.cache = db
+    with caplog.at_level("WARNING"):
+        controller._update_publications_cache_state()
+
+    assert pub.publication_filepath == pub_file
+    assert pub.content_json_filepath is None
+    assert "not found on disk" in caplog.text

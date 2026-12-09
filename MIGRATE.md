@@ -35,6 +35,7 @@ Search the project (excluding virtual environments) for these patterns. Every hi
 | `biomarkit.main` | 5 |
 | `SCOPUS_INPUT_CSV_NAME`, `DB_CACHE_FILE_NAME`, `DOWNLOAD_DIR`, `JSON_STRUCT_DIR`, `FINAL_MARKDOWN_DIR`, `REPORT_DIR`, `LOG_DIR`, `CORPUS_DIR` | 5 |
 | `create_corpus`, `check_vllm_config`, `MinerUPdfTransformer(` | 5 |
+| `keep_latex`, `--keep-latex` | 8 |
 
 ---
 
@@ -275,12 +276,92 @@ These change results, not APIs. Check them if the project compares counts betwee
 
 ---
 
+## 7. After 1.1.0 (unreleased): MinerU is an optional extra
+
+**Detect:** the project installs `biomarkit` and calls `transform_text()` on PDFs.
+
+MinerU, `torch` and `torchvision` are no longer installed by default. Downloading, Elsevier XML conversion and
+standardisation work without them; converting PDFs needs the `mineru` extra:
+
+```diff
+- "biomarkit"
++ "biomarkit[mineru]"
+```
+
+From a source checkout, use `uv sync --extra mineru` (add `--extra dev` for the tests). Without the extra,
+`transform_text()` raises an `ImportError` with this install hint as soon as there are PDFs to convert.
+
+Other changes in this release need no code change:
+
+- `standardise_text(max_workers=4)` and `transform_text(xml_workers=None)` process publications concurrently. Pass
+  `1` for the old sequential behaviour. On Windows and macOS, call `transform_text()` under
+  `if __name__ == "__main__":` because the XML workers are separate processes.
+- `standardise_text(normalise_imrad=False)` no longer requires a reachable Ollama endpoint.
+- IMRaD normalisation no longer uses Ollama: install the `imrad` extra (`pip install "biomarkit[imrad]"`) for the
+  fine-tuned heading classifier, downloaded from the Hugging Face Hub on first use. `LLM_BASE_URL` and
+  `LLM_MODEL_NAME` in `secrets.env` are no longer read and can be deleted. Without the extra, `standardise_text()`
+  runs with the regexes only instead of raising a `RuntimeError`.
+- **Behaviour change:** `normalise_imrad` now defaults to `False` (CLI: `--imrad` replaces `--no-imrad`). Pass
+  `normalise_imrad=True` to keep the previous behaviour.
+- `pip install "biomarkit[all]"` installs both optional parts (`[mineru]` and `[imrad]`).
+- **Code change:** `standardise_text(force_imrad_structure=...)` is renamed to `normalise_imrad=...`, since IMRAD
+  headings are not guaranteed. The old keyword raises a `TypeError`.
+- Download clients pause `rate_limit_delay` seconds between papers instead of using their HTTP timeout as the
+  pause. Elsevier and the open-access/Unpaywall phase now start one paper per second (previously 10 s and 1 s),
+  Springer 1 s, its stated limit for non-API downloads (previously 10 s); all other clients keep their previous
+  pause (Wiley, Taylor & Francis, APS, Copernicus 10 s, Frontiers 5 s, MDPI 1 s). The open-access phase overlaps
+  up to 4 downloads but still starts at most one per second.
+- Responses that are not a PDF (or XML for Elsevier) are no longer saved, so fewer bogus "downloads" reach MinerU.
+- Cached file paths that no longer exist on disk are logged and treated as missing instead of being trusted.
+- New command-line entry point: `biomarkit <corpus> [options]` (see `biomarkit --help`). `python -m
+  biomarkit.pipeline` now takes the same arguments instead of a hard-coded corpus path.
+- New publisher clients are registered in `_CLIENT_PATHS` in `biomarkit/text_download/apis/map.py` (module path and
+  class name) rather than by importing the class into `api_clients`.
+
+---
+
+## 8. After 1.1.0 (unreleased): `keep_references` removes typed reference lists only
+
+**Detect:** the project calls `standardise_text(keep_references=False)` (the default) on a corpus whose XML papers
+were converted by an earlier version.
+
+`keep_references=False` now replaces only blocks typed as reference lists (`list` blocks with
+`list_type == "reference_list"`) with `<references_removed>`. It no longer drops everything after a "References"
+heading, so text placed after the reference list (e.g. Methods in Nature-style papers) is always kept. MinerU JSON was
+already typed this way. Elsevier and BioC XML conversion now writes the same block, but JSON converted earlier stores
+each reference as a paragraph, which is kept. To update those papers, delete their `*_content_list_v2.json` files
+under the corpus `intermediates/` folder and their Markdown files under `results/`, then re-run `transform_text()` and
+`standardise_text()` (XML conversion is fast and needs no GPU).
+
+`standardise_text(keep_page_furniture=False)` (CLI: `--keep-page-furniture`) is a new option. The default removes page
+headers, footers, page numbers, page footnotes and margin text, as before, so no code change is needed. For PMC BioC
+XML it now also removes footnotes and published peer-review history, which earlier versions kept as paragraphs;
+regenerate BioC JSON with the steps above to apply this to an existing corpus.
+
+**Code change:** `standardise_text(keep_latex=...)` is replaced by two options, so inline and display equations can
+be handled separately. The old keyword raises a `TypeError`.
+
+```diff
+- standardise_text(publications, keep_latex=True)
++ standardise_text(publications, keep_inline_latex=True, keep_display_latex=True)
+- standardise_text(publications, keep_latex=False)
++ standardise_text(publications, keep_inline_latex=False, keep_display_latex=False)
+```
+
+The defaults are now `keep_inline_latex=True` and `keep_display_latex=False`, so inline LaTeX (often units, symbols or
+statistics) is kept unless removed explicitly. On the CLI, `--keep-latex` is replaced by `--keep-display-latex` and
+`--no-inline-latex`. Elsevier XML conversion now writes display equations as separate equation blocks (they were
+previously merged into the surrounding paragraph as inline maths); regenerate Elsevier JSON with the steps above.
+
+---
+
 ## Checklist
 
 - [ ] No hits remain for the Step 0 patterns.
 - [ ] Every script calls `biomarkit.load_corpus(...)` before other biomarkit calls; non-interactive scripts pass
       `build=True` or `build=False`.
 - [ ] `secrets.env` has no `CORPUS_NAME`, and the MinerU variables are renamed or removed (section 3).
-- [ ] MinerU 4.x is installed (`python -m biomarkit.text_transformation.utils.generics` prints `4.`).
+- [ ] MinerU 4.x is installed (`python -m biomarkit.text_transformation.utils.generics` prints `4.`); after 1.1.0
+      that means installing `biomarkit[mineru]` (section 7).
 - [ ] `transform_text` calls use `mineru_tier`.
 - [ ] The project's own tests pass.

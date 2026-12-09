@@ -2,6 +2,7 @@
 from pathlib import Path
 from biomarkit.standardisation.content_list.schema import (
     ChartBlock, ChartContent,
+    EquationInterlineBlock, EquationInterlineContent,
     ImageBlock, ImageContent, ImageSource,
     InlineEquation,
     ListBlock, ListContent, ListItem,
@@ -31,12 +32,13 @@ def make_title(text: str, level: int = 1) -> TitleBlock:
     )
 
 
-def make_table(caption: str = "", html: str = "<table></table>") -> TableBlock:
+def make_table(caption: str = "", html: str = "<table></table>", footnote: str = "") -> TableBlock:
     caption_spans = [TextSpan(type="text", content=caption)] if caption else []
+    footnote_spans = [TextSpan(type="text", content=footnote)] if footnote else []
     return TableBlock(
         type="table",
         content=TableContent(
-            image_source=None, table_caption=caption_spans, table_footnote=[],
+            image_source=None, table_caption=caption_spans, table_footnote=footnote_spans,
             html=html, table_nest_level=0,
         ),
         bbox=_BBOX,
@@ -160,6 +162,36 @@ def test_empty_table_skipped():
     assert result == ""
 
 
+def test_table_footnote_rendered_after_html():
+    result = render([make_table(caption="Table 1", html="<table></table>", footnote="* p < 0.05")])
+    assert result == "**Table 1**\n\n<table></table>\n\n* p < 0.05"
+
+
+def test_table_with_only_footnote_not_dropped():
+    assert render([make_table(html="", footnote="Note")]) == "Note"
+
+
+# ---------------------------------------------------------------------------
+# Display equation rendering
+# ---------------------------------------------------------------------------
+
+def make_equation(math: str) -> EquationInterlineBlock:
+    return EquationInterlineBlock(
+        type="equation_interline",
+        content=EquationInterlineContent(math_content=math, math_type="latex"),
+        bbox=_BBOX,
+    )
+
+
+def test_display_equation_rendered_in_order():
+    result = render([make_paragraph("before"), make_equation(r"E=mc^2"), make_paragraph("after")])
+    assert result == "before\n\n$$\nE=mc^2\n$$\n\nafter"
+
+
+def test_blank_display_equation_skipped():
+    assert render([make_equation("  "), make_paragraph("kept")]) == "kept"
+
+
 # ---------------------------------------------------------------------------
 # List rendering
 # ---------------------------------------------------------------------------
@@ -225,9 +257,26 @@ def test_image_no_caption_no_italic():
     assert "*" not in result
 
 
+def test_image_footnote_rendered():
+    block = make_image(caption="Cap", path="fig.png")
+    block.content.image_footnote = [TextSpan(type="text", content="Scale bar 10 µm")]
+    assert render([block]).endswith("*Cap*\n\nScale bar 10 µm")
+
+
 def test_image_path_resolved_with_images_dir():
     result = render([make_image(path="fig1.png")], images_dir=Path("auto"))
     assert "auto/fig1.png" in result
+
+
+def test_image_without_path_renders_caption_only():
+    result = render([make_image(caption="Fig. 1: Legend", path="")], images_dir=Path("auto"))
+    assert result == "*Fig. 1: Legend*"
+
+
+def test_image_without_path_or_caption_skipped():
+    blocks = [ParagraphBlock(type="paragraph", content=ParagraphContent(paragraph_content=[TextSpan(type="text", content="Before")]), bbox=_BBOX),
+              make_image(path="")]
+    assert render(blocks) == "Before"
 
 
 # ---------------------------------------------------------------------------
@@ -255,6 +304,63 @@ def test_chart_with_caption_renders_italic():
     assert "*Chart caption*" in result
 
 
+def test_chart_footnote_rendered():
+    block = make_chart(caption="Cap", path="chart.png")
+    block.content.chart_footnote = [TextSpan(type="text", content="Source: X")]
+    assert render([block]).endswith("*Cap*\n\nSource: X")
+
+
 def test_chart_path_resolved_with_images_dir():
     result = render([make_chart(path="chart1.png")], images_dir=Path("auto"))
     assert "auto/chart1.png" in result
+
+
+def test_chart_without_path_renders_caption_only():
+    assert render([make_chart(caption="Chart caption", path="")]) == "*Chart caption*"
+
+
+@pytest.mark.parametrize("block_type", [
+    "page_header", "page_footer", "page_footnote", "page_number", "page_aside_text",
+])
+def test_page_blocks_render_as_text_when_kept(block_type):
+    from biomarkit.standardisation.content_list.schema import _parse_block
+    block = _parse_block({"type": block_type, "bbox": [0, 0, 0, 0],
+                          "content": {f"{block_type}_content": [{"type": "text", "content": "Journal X 2020"}]}})
+    assert not isinstance(block, MiscBlock)
+    assert render([block]) == "Journal X 2020"
+
+
+def test_empty_page_block_renders_nothing():
+    from biomarkit.standardisation.content_list.schema import _parse_block
+    block = _parse_block({"type": "page_number", "bbox": [0, 0, 0, 0], "content": {"page_number_content": []}})
+    assert render([block, make_paragraph("body")]) == "body"
+
+
+def _block(raw: dict):
+    from biomarkit.standardisation.content_list.schema import _parse_block
+    block = _parse_block({"bbox": [0, 0, 0, 0], **raw})
+    assert not isinstance(block, MiscBlock)
+    return block
+
+
+def test_code_block_renders_fenced_with_caption():
+    block = _block({"type": "code", "content": {
+        "code_caption": [{"type": "text", "content": "Listing 1"}],
+        "code_content": [{"type": "text", "content": "library(DESeq2)\nres <- results(dds)"}],
+        "code_footnote": [], "code_language": "r"}})
+    assert render([block]) == "**Listing 1**\n\n```r\nlibrary(DESeq2)\nres <- results(dds)\n```"
+
+
+def test_algorithm_block_renders_fenced_with_inline_maths():
+    block = _block({"type": "algorithm", "content": {
+        "algorithm_caption": [],
+        "algorithm_content": [{"type": "text", "content": "Algorithm 1: Sampler\nfor "},
+                              {"type": "equation_inline", "content": "m = 1 : M"}, {"type": "text", "content": " do"}],
+        "algorithm_footnote": []}})
+    assert render([block]) == "```\nAlgorithm 1: Sampler\nfor $m = 1 : M$ do\n```"
+
+
+def test_index_block_renders_as_list():
+    block = _block({"type": "index", "content": {"list_type": "text_list", "list_items": [
+        {"item_type": "text", "item_content": [{"type": "text", "content": "1 Introduction"}]}]}})
+    assert render([block]) == "- 1 Introduction"

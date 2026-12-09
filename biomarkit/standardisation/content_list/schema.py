@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Annotated, Any, Literal, Union
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter
 
 # Inline / leaf content types (nested inside block content arrays)
 class TextSpan(BaseModel):
@@ -104,6 +104,23 @@ class PageNumberContent(BaseModel):
     page_number_content: list[InlineContent]
 
 
+class PageAsideTextContent(BaseModel):
+    page_aside_text_content: list[InlineContent]
+
+
+class CodeContent(BaseModel):
+    code_caption: list[InlineContent] = Field(default_factory=list)
+    code_content: list[InlineContent] = Field(default_factory=list)
+    code_footnote: list[InlineContent] = Field(default_factory=list)
+    code_language: str = "txt"
+
+
+class AlgorithmContent(BaseModel):
+    algorithm_caption: list[InlineContent] = Field(default_factory=list)
+    algorithm_content: list[InlineContent] = Field(default_factory=list)
+    algorithm_footnote: list[InlineContent] = Field(default_factory=list)
+
+
 
 # Top-level block models
 class ParagraphBlock(BaseModel):
@@ -172,6 +189,31 @@ class PageNumberBlock(BaseModel):
     bbox: tuple[float, float, float, float]
 
 
+class PageAsideTextBlock(BaseModel):
+    type: Literal["page_aside_text"]
+    content: PageAsideTextContent
+    bbox: tuple[float, float, float, float]
+
+
+class CodeBlock(BaseModel):
+    type: Literal["code"]
+    content: CodeContent
+    bbox: tuple[float, float, float, float]
+
+
+class AlgorithmBlock(BaseModel):
+    type: Literal["algorithm"]
+    content: AlgorithmContent
+    bbox: tuple[float, float, float, float]
+
+
+class IndexBlock(BaseModel):
+    """Table of contents; MinerU writes it with the same content shape as a list."""
+    type: Literal["index"]
+    content: ListContent
+    bbox: tuple[float, float, float, float]
+
+
 class MiscBlock(BaseModel):
     """Catch-all for any block type not explicitly modelled."""
     type: str
@@ -194,22 +236,29 @@ _KNOWN_BLOCK_TYPES = Annotated[
         PageFooterBlock,
         PageFootnoteBlock,
         PageNumberBlock,
+        PageAsideTextBlock,
+        CodeBlock,
+        AlgorithmBlock,
+        IndexBlock,
     ],
     Field(discriminator="type"),
 ]
 
 ContentBlock = Union[_KNOWN_BLOCK_TYPES, MiscBlock]
 
+_KNOWN_TYPES = frozenset({
+    "paragraph", "title", "image", "table", "chart", "list",
+    "equation_interline", "page_header", "page_footer",
+    "page_footnote", "page_number", "page_aside_text", "code", "algorithm", "index",
+})
+
+# Built once: constructing a TypeAdapter compiles its validation schema, which is expensive to repeat per block.
+_BLOCK_ADAPTER = TypeAdapter(_KNOWN_BLOCK_TYPES)
+
 
 def _parse_block(raw: dict) -> ContentBlock:
-    known = {
-        "paragraph", "title", "image", "table", "chart", "list",
-        "equation_interline", "page_header", "page_footer",
-        "page_footnote", "page_number",
-    }
-    if raw.get("type") in known:
-        from pydantic import TypeAdapter
-        return TypeAdapter(_KNOWN_BLOCK_TYPES).validate_python(raw)
+    if raw.get("type") in _KNOWN_TYPES:
+        return _BLOCK_ADAPTER.validate_python(raw)
     return MiscBlock.model_validate(raw)
 
 
@@ -225,7 +274,8 @@ class Document(BaseModel):
     def from_file(cls, path: Path) -> Document:
         raw: list[list[dict]] = json.loads(path.read_text(encoding="utf-8"))
         pages = [[_parse_block(block) for block in page] for page in raw]
-        return cls(pages=pages)
+        # Blocks are already validated above, so skip re-validating them.
+        return cls.model_construct(pages=pages)
 
     def blocks(self) -> list[ContentBlock]:
         """Flat list of all blocks across all pages."""

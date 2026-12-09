@@ -1,28 +1,30 @@
 [project]
 name = "biomarkit"
-version = "1.1.0"
+version = "1.2.0"
 description = "Downloads full-text scientific publications from a Scopus query and converts them into standardised Markdown."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12,<3.13"
 authors = [{ name = "Jack Bruton", email = "jack.bruton@hotmail.com" }]
 dependencies = [
-    "mineru[torch]>=4.0.12,<5",
-    "openai>=1.0.0",
     "pandas>=2.3.3",
     "playwright>=1.56.0",
     "plotly>=6.5.0",
     "pydantic>=2.12.0",
     "python-dotenv>=1.0.0",
     "requests>=2.32.5",
-    "torch==2.9.1",
-    "torchvision==0.24.1",
     "tqdm>=4.67.0",
     "wiley-tdm>=1.0.0",
 ]
 
 [project.optional-dependencies]
 dev = ["coverage>=7.11.0", "pytest>=8.4.2"]
+# PDF conversion in transform_text() (MinerU) and the IMRaD heading classifier for standardise_text(normalise_imrad=True).
+# Not needed for downloading, XML conversion or standardisation without the classifier (regexes only).
+all = ["mineru[torch]>=4.0.12,<5", "laya==0.5.12", "torch==2.9.1", "torchvision==0.24.1"]
+
+[project.scripts]
+biomarkit = "biomarkit.cli:main"
 
 [build-system]
 requires = ["hatchling"]

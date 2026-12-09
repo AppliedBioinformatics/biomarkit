@@ -237,12 +237,26 @@ def test_load_corpus_build_false_raises_when_missing(tmp_path, scopus_src):
     assert not (tmp_path / "missing").exists()
 
 
-def test_load_corpus_missing_without_scopus_file_raises_before_prompt(tmp_path):
-    with patch("biomarkit.pipeline._can_prompt", return_value=True), \
-         patch("builtins.input") as mock_input:
-        with pytest.raises(ValueError, match="scopus_file"):
-            load_corpus(tmp_path / "missing")
-    mock_input.assert_not_called()
+def test_load_corpus_build_true_without_scopus_file(tmp_path):
+    # A corpus for download_dois() has no Scopus CSV.
+    corpus_dir = tmp_path / "doi_corpus"
+    assert load_corpus(corpus_dir, build=True) == []
+
+    for subdir in _SUBDIRS:
+        assert (corpus_dir / subdir).is_dir()
+    assert not (corpus_dir / "scopus.csv").exists()
+
+
+def test_load_corpus_cached_corpus_without_scopus_csv_returns_empty(tmp_path):
+    corpus_dir = tmp_path / "doi_corpus"
+    load_corpus(corpus_dir, build=True)
+    pdf = corpus_dir / "manuscripts" / "paper.pdf"
+    pdf.write_bytes(b"%PDF")
+    create_database(corpus_dir / "sqlite.db")
+    insert_row(doi="10.1234/a", downloaded_from="opensource", publication_filepath=str(pdf),
+               db_path=corpus_dir / "sqlite.db")
+
+    assert load_corpus(corpus_dir) == []
 
 
 def test_load_corpus_raises_if_scopus_file_missing(tmp_path):
@@ -314,3 +328,135 @@ def test_load_corpus_does_not_touch_secrets_env(tmp_path, scopus_src, monkeypatc
     monkeypatch.chdir(tmp_path)
     load_corpus(tmp_path / "new_corpus", scopus_file=scopus_src, build=True)
     assert not (tmp_path / "secrets.env").exists()
+
+
+# ---------------------------------------------------------------------------
+# standardise_text tests
+# ---------------------------------------------------------------------------
+
+def test_standardise_text_needs_no_server_for_imrad():
+    # The heading model loads inside the Cleaner (regex only if it is unavailable), so there is no preflight check.
+    from biomarkit.pipeline import standardise_text
+    with patch("biomarkit.standardisation.text_cleaning.cleaner.Cleaner") as mock_cleaner:
+        standardise_text([], normalise_imrad=True)
+    mock_cleaner.assert_called_once()
+
+
+def test_load_corpus_does_not_import_plotly_or_playwright(tmp_path):
+    import subprocess
+    import sys
+    csv = tmp_path / "scopus.csv"
+    _write_scopus_csv(csv, [{"doi": "10.1000/aaa", "title": "Paper A", "publisher": "Elsevier", "year": 2021}])
+    code = (
+        "import sys, biomarkit; "
+        f"biomarkit.load_corpus(r'{tmp_path / 'corpus'}', scopus_file=r'{csv}', build=True); "
+        "print('plotly' in sys.modules, 'playwright' in sys.modules)"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert result.stdout.strip().splitlines()[-1] == "False False"
+
+
+def test_load_corpus_warns_and_skips_missing_cached_file(tmp_path, caplog):
+    csv = tmp_path / "scopus.csv"
+    _write_scopus_csv(csv, [{"doi": "10.1000/aaa", "title": "Paper A", "publisher": "Elsevier", "year": 2021}])
+    db = tmp_path / "sqlite.db"
+    create_database(db)
+    insert_row("10.1000/aaa", "elsevier", str(tmp_path / "manuscripts" / "deleted.pdf"), db)
+
+    with caplog.at_level("WARNING"):
+        pubs = load_corpus(tmp_path)
+
+    assert pubs[0].publication_filepath is None
+    assert "not found on disk" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# transform_text routing
+# ---------------------------------------------------------------------------
+
+def test_transform_text_routes_bioc_and_elsevier_xmls(tmp_path):
+    from biomarkit.pipeline import transform_text
+    from biomarkit.text_download.basemodels.publication import Publication
+
+    def _pub(name, doi):
+        path = tmp_path / name
+        path.write_text("<x/>", encoding="utf-8")
+        return Publication(doi=doi, title="t", publisher="p", year=2020, document_type="XML", publication_filepath=path)
+
+    bioc, elsevier = _pub("bioc_1.xml", "10.1234/a"), _pub("elsevier_1.xml", "10.1234/b")
+
+    with patch("biomarkit.text_transformation.controller.controller.Controller.prepare_publications"), \
+         patch("biomarkit.text_transformation.controller.controller.Controller.__init__", return_value=None), \
+         patch("biomarkit.text_transformation.utils.generics.prepare_bulk_transformation"), \
+         patch("biomarkit.text_transformation.utils.generics.finalise_transformation", side_effect=lambda p: p), \
+         patch("biomarkit.text_transformation.converters.elsevier2json.ElsevierXmlTransformer") as mock_els, \
+         patch("biomarkit.text_transformation.converters.bioc2json.BioCXmlTransformer") as mock_bioc, \
+         patch("biomarkit.text_transformation.converters.mineru_pdf_to_md.MinerUPdfTransformer") as mock_mineru:
+        from biomarkit.text_transformation.controller.controller import Controller
+        Controller.needs_transformation = [bioc, elsevier]
+        Controller.needs_processing, Controller.completed = [], []
+        try:
+            transform_text([bioc, elsevier], cleanup_intermediates=False)
+        finally:
+            del Controller.needs_transformation, Controller.needs_processing, Controller.completed
+
+    assert mock_bioc.call_args.kwargs["publication_list"] == [bioc]
+    assert mock_els.call_args.kwargs["publication_list"] == [elsevier]
+    assert mock_mineru.call_args.kwargs["cleanup"] is False
+
+
+# ---------------------------------------------------------------------------
+# download_dois
+# ---------------------------------------------------------------------------
+
+def test_download_dois_routes_crossref_publications_without_scopus_csv(tmp_path):
+    import pandas as pd
+    from biomarkit.pipeline import download_dois
+
+    load_corpus(tmp_path / "doi_corpus", build=True)
+    crossref_df = pd.DataFrame([
+        {"Title": "Paper A", "Year": 2020, "DOI": "10.1016/j.a.2020.1", "Publisher": "Elsevier BV", "Abstract": "Abs."},
+        {"Title": "Paper B", "Year": 2021, "DOI": "10.3390/b1", "Publisher": "MDPI AG", "Abstract": None},
+    ])
+
+    with patch("biomarkit.text_download.filter.crossref_metadata.fetch_crossref_metadata",
+               return_value=crossref_df) as mock_fetch, \
+         patch("biomarkit.text_download.apis.router.ApiRouter") as mock_router:
+        mock_router.return_value.finalise_publication_list.side_effect = lambda results: mock_router.call_args.args[0]
+        pubs = download_dois(["10.1016/j.a.2020.1", "https://doi.org/10.3390/b1"])
+
+    mock_fetch.assert_called_once_with(["10.1016/j.a.2020.1", "10.3390/b1"])
+    routed = mock_router.call_args.args[0]
+    assert [(p.doi, p.publisher, p.year, p.abstract) for p in routed] == [
+        ("10.1016/j.a.2020.1", "elsevier", 2020, "Abs."),
+        ("10.3390/b1", "mdpi", 2021, None),
+    ]
+    assert pubs == routed
+    assert not (tmp_path / "doi_corpus" / "scopus.csv").exists()
+
+
+def test_download_dois_raises_when_nothing_resolves(tmp_path):
+    import pandas as pd
+    from biomarkit.pipeline import download_dois
+
+    load_corpus(tmp_path / "doi_corpus", build=True)
+    with patch("biomarkit.text_download.filter.crossref_metadata.fetch_crossref_metadata",
+               return_value=pd.DataFrame(columns=["Title", "Year", "DOI", "Publisher", "Abstract"])), \
+         patch("biomarkit.text_download.apis.router.ApiRouter") as mock_router:
+        with pytest.raises(ValueError, match="could be resolved by Crossref"):
+            download_dois(["10.1234/nothing"])
+    mock_router.assert_not_called()
+
+
+def test_download_corpus_still_requires_scopus_csv(tmp_path):
+    from biomarkit.pipeline import download_corpus
+
+    load_corpus(tmp_path / "doi_corpus", build=True)
+    with pytest.raises(FileNotFoundError, match="download_dois"):
+        download_corpus()
+
+
+def test_standardise_text_rejects_removed_keep_latex():
+    from biomarkit.pipeline import standardise_text
+    with pytest.raises(TypeError):
+        standardise_text([], keep_latex=True, normalise_imrad=False)
