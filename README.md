@@ -19,6 +19,8 @@ for full-text scientific publications.
 ---
 
 ## Overview
+![Biomarkit pipeline: download, conversion to JSON and standardisation to Markdown](https://raw.githubusercontent.com/AppliedBioinformatics/biomarkit/main/docs/statics/pipeline_overview.png)
+
 ### Full-text manuscript download from major publishers with `download_corpus()` or `download_dois()`.
 Attempt download of full-text PDFs and XML files for all publications listed in a Scopus query CSV file
 (`download_corpus()`), or for a plain list of DOIs with metadata fetched from Crossref (`download_dois()`).
